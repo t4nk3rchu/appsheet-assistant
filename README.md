@@ -12,6 +12,25 @@ for you by an AI provider (bring your own key). Nothing is saved until you click
 > it does not reuse the original project's name, icons, or store copy. Licensed
 > under the MIT License (see [`LICENSE`](./LICENSE)).
 
+## Install
+
+Download the zip for your browser from the
+[latest release](https://github.com/t4nk3rchu/appsheet-assistant/releases/latest).
+
+**Chrome / Edge** (`…-chrome.zip`)
+
+1. Unzip it to a folder you'll keep (the browser loads from that folder).
+2. Open `chrome://extensions` (or `edge://extensions`) → turn on **Developer mode**.
+3. Click **Load unpacked** → pick the unzipped folder.
+
+**Firefox** (`…-firefox.zip`) — the zip is not signed by Mozilla, so:
+
+- *Any Firefox, temporary:* `about:debugging#/runtime/this-firefox` → **Load Temporary
+  Add-on…** → pick the zip. It is removed when Firefox restarts.
+- *Permanent:* use Firefox Developer Edition, Nightly or ESR, set
+  `xpinstall.signatures.required` to `false` in `about:config`, then `about:addons` →
+  ⚙ → **Install Add-on From File…** → pick the zip.
+
 ## What it can change
 
 It replays an ordered `{"changes":[…]}` changeset into the editor, validating
@@ -93,6 +112,20 @@ npm run lint:ext
 npm test          # vitest run
 npx tsc --noEmit  # type-check
 ```
+
+## Releasing
+
+Bump `version` in both `package.json` and `src/manifest.ts`, commit, then push a
+matching tag:
+
+```bash
+git tag v1.3.0 && git push origin v1.3.0
+```
+
+[`.github/workflows/release.yml`](./.github/workflows/release.yml) runs the tests,
+builds both targets, and attaches `appsheet-copilot-<version>-firefox.zip` and
+`…-chrome.zip` to a GitHub Release. It fails if the tag doesn't match the built
+manifest version.
 
 ## Packaging for Firefox Add-ons (AMO)
 

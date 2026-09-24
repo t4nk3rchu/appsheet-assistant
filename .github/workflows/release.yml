@@ -1,0 +1,45 @@
+# Push a tag like v1.3.0 → builds Firefox + Chrome zips and attaches them to a GitHub Release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # ponytail: npm install, not npm ci — package-lock.json is gitignored. Commit it to pin CI deps.
+      - run: npm install
+      - run: npm test
+      - run: npx tsc --noEmit
+
+      # Both targets build into dist/, so zip each one before the next build wipes it.
+      # Zip from inside dist/ so manifest.json sits at the zip root (required to install).
+      - name: Build zips
+        run: |
+          mkdir -p release
+          for target in firefox chrome; do
+            npm run build:$target
+            version=$(node -p "require('./dist/manifest.json').version")
+            if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match manifest version $version"
+              exit 1
+            fi
+            (cd dist && zip -qr "../release/appsheet-copilot-$version-$target.zip" .)
+          done
+          ls -l release
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/*.zip --title "$GITHUB_REF_NAME" --generate-notes
