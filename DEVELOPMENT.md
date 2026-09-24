@@ -50,8 +50,8 @@ npx tsc --noEmit  # type-check
    ```
 
 [`.github/workflows/release.yml`](./.github/workflows/release.yml) then runs the tests,
-builds, fails if the tag doesn't match the built manifest version, and attaches the
-build zips to a GitHub Release.
+builds, fails if the tag doesn't match the built manifest version, and attaches
+`appsheet-copilot-<version>-firefox.zip` to a GitHub Release.
 
 If the repository secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` are set (from
 https://addons.mozilla.org/developers/addon/api/key/, on an account that owns the
