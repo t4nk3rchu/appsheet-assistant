@@ -4,6 +4,7 @@
 import { useState, useRef, useEffect } from "react";
 import type { Dict } from "./i18n";
 import { useCompletion, ResultCard, ContextFields, NeedKey } from "./kit";
+import { Markdown } from "./Markdown";
 import { runGen } from "../lib/claude-gen";
 import { getTables, applyChangeset, applyTypes, editorReady, type Table } from "../lib/appsheet";
 import { validateChangeset, summarize, type ValidationResult, type FillResult } from "../lib/changeset";
@@ -376,8 +377,10 @@ export function AskAI({ t, lang, hasKey, chatMsgs, setChatMsgs }: TabProps) {
     <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
       <div className="chat">
         {msgs.length === 0 && <div className="empty">{t.ask_empty}</div>}
-        {msgs.map((m, i) => <div key={i} className={`msg ${m.role === "user" ? "user" : "ai"}`}>{m.text}</div>)}
-        {busy && <div className="msg ai">{streaming || t.generating}</div>}
+        {msgs.map((m, i) => m.role === "user"
+          ? <div key={i} className="msg user">{m.text}</div>
+          : <div key={i} className="msg ai"><Markdown text={m.text} /></div>)}
+        {busy && <div className="msg ai">{streaming ? <Markdown text={streaming} /> : t.generating}</div>}
         <div ref={endRef} />
       </div>
       <div className="chatbar">
