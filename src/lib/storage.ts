@@ -3,7 +3,7 @@ import type { Backup } from "./backup";
 import type { Skill } from "./skills";
 
 export interface Settings {
-  provider: "gemini" | "deepseek";
+  provider: "gemini" | "deepseek" | "claude";
   apiKeys: Record<string, string>;
   baseUrls: Record<string, string>;
   darkMode: boolean;
@@ -11,9 +11,24 @@ export interface Settings {
   // Persistent app conventions / guidance the AI reads before every Build App
   // generation (naming rules, preferred patterns, house style, …).
   buildInstructions: string;
+  // Claude (claude.ai) connector: how the changeset spec/skill reaches the chat.
+  // "primer" = inject the spec as the first message; "account" = trigger a skill
+  // the user uploaded via claude.ai Customize, by name.
+  claudeSkillSource: "primer" | "account";
+  claudeSkillName: string;
+  // Claude auth mode: "session" drives the logged-in claude.ai tab (subscription,
+  // no key); "api" uses the Anthropic API with apiKeys.claude.
+  claudeAuthMode: "session" | "api";
+  // Gemini auth mode: "session" drives the logged-in gemini.google.com tab inside
+  // a Gem (geminiGemUrl); "api" uses the Generative Language API with apiKeys.gemini.
+  geminiAuthMode: "session" | "api";
+  // The Gem to drive in session mode (share link or /gem/<id> URL). The Gem holds
+  // the AppSheet instructions, so nothing is injected — each app gets its own
+  // conversation under this Gem.
+  geminiGemUrl: string;
 }
 
-const DEFAULTS: Settings = { provider: "gemini", apiKeys: {}, baseUrls: {}, darkMode: false, lang: "vi", buildInstructions: "" };
+const DEFAULTS: Settings = { provider: "gemini", apiKeys: {}, baseUrls: {}, darkMode: false, lang: "vi", buildInstructions: "", claudeSkillSource: "primer", claudeSkillName: "appsheet-architect", claudeAuthMode: "session", geminiAuthMode: "api", geminiGemUrl: "" };
 const S_KEY = "settings";
 const B_KEY = "backups";
 const SK_KEY = "skills";

@@ -4,9 +4,8 @@
 import { useState, useRef, useEffect } from "react";
 import type { Dict } from "./i18n";
 import { useCompletion, ResultCard, ContextFields, NeedKey } from "./kit";
-import { complete } from "../lib/ai";
-import { getSchema, getTables, applyChangeset, applyTypes, editorReady, type Table } from "../lib/appsheet";
-import { validateSchema, type Issue } from "../lib/schema-check";
+import { runGen } from "../lib/claude-gen";
+import { getTables, applyChangeset, applyTypes, editorReady, type Table } from "../lib/appsheet";
 import { validateChangeset, summarize, type ValidationResult, type FillResult } from "../lib/changeset";
 import {
   changesetPrompt, formulaPrompt, explainPrompt, fixPrompt, typesPrompt, askPrompt,
@@ -21,6 +20,10 @@ interface TabProps {
   tables: Table[];
   instructions?: string; // user's persistent Build App conventions
   skills?: Skill[]; // user-uploaded skills the AI auto-triggers by description
+  provider?: string; // selected provider; "claude" routes generation via claude.ai
+  // AskAI — lifted state so history survives tab switches
+  chatMsgs?: ChatTurn[];
+  setChatMsgs?: (msgs: ChatTurn[]) => void;
 }
 
 const emptyCtx: Ctx = { table: "", column: "", usedAs: "" };
@@ -29,7 +32,7 @@ const emptyCtx: Ctx = { table: "", column: "", usedAs: "" };
    AI returns a STRICT-JSON changeset → validate against the live tables →
    review N changes → "Dựng ngay" drives the editor (autofill engine) → the
    user clicks Save in the editor. Backup is taken before any write. */
-export function BuildApp({ t, lang, hasKey, tables, instructions, skills }: TabProps) {
+export function BuildApp({ t, lang, hasKey, tables, instructions, skills, provider }: TabProps) {
   const [ask, setAsk] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -37,8 +40,6 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills }: TabP
   const [validation, setValidation] = useState<ValidationResult | null>(null);
   const [applying, setApplying] = useState(false);
   const [results, setResults] = useState<FillResult[] | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [issues, setIssues] = useState<Issue[] | null>(null);
   const [rawJson, setRawJson] = useState(""); // the editable changeset JSON (AI fills, user edits)
   const [tbls, setTbls] = useState<Table[]>([]); // tables used for validation (fetched at generate)
   const chips = [t.build_chip1, t.build_chip2, t.build_chip3, t.build_chip4];
@@ -58,7 +59,7 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills }: TabP
     setValidation(validateChangeset(useTbls, parsed?.changes));
   }
 
-  function reset() { setErr(""); setParseErr(""); setValidation(null); setResults(null); setIssues(null); }
+  function reset() { setErr(""); setParseErr(""); setValidation(null); setResults(null); }
 
   async function generate() {
     reset();
@@ -71,7 +72,10 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills }: TabP
       setTbls(use);
       if (!use.length) { setErr(t.build_editorNotReady); return; }
       const { system, prompt } = changesetPrompt(ask, use, lang, instructions, skills);
-      let raw = (await complete(system, prompt)).trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
+      // runGen routes by provider/mode; needsSchema so Claude session mode primes
+      // the schema (once). The reply is raw text — extract the JSON changeset.
+      let raw = (await runGen(system, prompt, { needsSchema: true, tables: use })).trim()
+        .replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
       const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
       if (a >= 0 && b > a) raw = raw.slice(a, b + 1);
       // Pretty-print so the textarea is readable, then validate what we filled.
@@ -102,18 +106,6 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills }: TabP
     }
   }
 
-  async function check() {
-    setChecking(true);
-    setErr("");
-    try {
-      setIssues(validateSchema(await getSchema()));
-    } catch (e: any) {
-      setErr(String(e?.message ?? e));
-    } finally {
-      setChecking(false);
-    }
-  }
-
   const n = validation?.normalized.length ?? 0;
 
   return (
@@ -126,13 +118,10 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills }: TabP
       </div>
       <div className="row">
         <button className="btn btn-primary" disabled={busy || !ask.trim() || !hasKey} onClick={generate}>
-          {busy ? t.generating : t.generate}
-        </button>
-        <button className="btn" disabled={checking} onClick={check}>
-          {checking ? t.build_checking : t.build_check}
+          {busy ? t.generating : (provider === "claude" ? t.build_askClaude : t.generate)}
         </button>
       </div>
-      <p className="hint">{t.build_hint}</p>
+      <p className="hint">{provider === "claude" ? t.build_claudeHint : t.build_hint}</p>
       <NeedKey show={!hasKey} t={t} />
       {err && <p className="err">{err}</p>}
 
@@ -143,14 +132,6 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills }: TabP
         <span className="hint">{t.build_json_hint}</span>
       </div>
       {parseErr && <p className="err">{parseErr}</p>}
-
-      {issues && (
-        <ul className="issues">
-          {issues.length === 0
-            ? <li className="issue ok">{t.build_noIssues}</li>
-            : issues.map((iss, i) => <li key={i} className={`issue ${iss.level}`}>{iss.message}</li>)}
-        </ul>
-      )}
 
       {validation && (
         <>
@@ -198,7 +179,7 @@ export function Formula({ t, lang, hasKey, tables }: TabProps) {
   const [cur, setCur] = useState("");
   const [ctx, setCtx] = useState<Ctx>(emptyCtx);
   const c = useCompletion();
-  const go = () => { const { system, prompt } = formulaPrompt(desc, cur, ctx, lang); c.run(() => complete(system, prompt)); };
+  const go = () => { const { system, prompt } = formulaPrompt(desc, cur, ctx, lang); c.run(() => runGen(system, prompt, { needsSchema: true, tables })); };
   return (
     <>
       <div className="field">
@@ -227,7 +208,7 @@ export function Explain({ t, lang, hasKey, tables }: TabProps) {
   const [expr, setExpr] = useState("");
   const [ctx, setCtx] = useState<Ctx>(emptyCtx);
   const c = useCompletion();
-  const go = () => { const { system, prompt } = explainPrompt(expr, ctx, lang); c.run(() => complete(system, prompt)); };
+  const go = () => { const { system, prompt } = explainPrompt(expr, ctx, lang); c.run(() => runGen(system, prompt, { needsSchema: true, tables })); };
   return (
     <>
       <div className="field">
@@ -254,7 +235,7 @@ export function Fix({ t, lang, hasKey, tables }: TabProps) {
   const [intended, setIntended] = useState("");
   const [ctx, setCtx] = useState<Ctx>(emptyCtx);
   const c = useCompletion();
-  const go = () => { const { system, prompt } = fixPrompt(expr, errMsg, intended, ctx, lang); c.run(() => complete(system, prompt)); };
+  const go = () => { const { system, prompt } = fixPrompt(expr, errMsg, intended, ctx, lang); c.run(() => runGen(system, prompt, { needsSchema: true, tables })); };
   return (
     <>
       <div className="field">
@@ -289,7 +270,7 @@ export function SetType({ t, lang, hasKey, tables }: TabProps) {
   const [applying, setApplying] = useState(false);
   const [applyMsg, setApplyMsg] = useState("");
   const c = useCompletion();
-  const go = () => { const { system, prompt } = typesPrompt(table, cols, lang); c.run(() => complete(system, prompt)); };
+  const go = () => { const { system, prompt } = typesPrompt(table, cols, lang); c.run(() => runGen(system, prompt, { needsSchema: false, tables })); };
   function fillFrom(name: string) {
     setTable(name);
     setApplyMsg("");
@@ -353,12 +334,17 @@ export function SetType({ t, lang, hasKey, tables }: TabProps) {
 }
 
 /* ---------- Ask AI (chat) ---------- */
-export function AskAI({ t, lang, hasKey }: TabProps) {
-  const [msgs, setMsgs] = useState<ChatTurn[]>([]);
+export function AskAI({ t, lang, hasKey, chatMsgs, setChatMsgs }: TabProps) {
+  // Fall back to local state when the parent doesn't lift state (e.g. tests/About).
+  const [localMsgs, setLocalMsgs] = useState<ChatTurn[]>([]);
+  const msgs = chatMsgs ?? localMsgs;
+  const setMsgs = setChatMsgs ?? setLocalMsgs;
+
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [streaming, setStreaming] = useState(""); // live partial reply (session mode)
   const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [msgs, busy]);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [msgs, busy, streaming]);
 
   async function send() {
     const text = input.trim();
@@ -367,14 +353,22 @@ export function AskAI({ t, lang, hasKey }: TabProps) {
     setMsgs(history);
     setInput("");
     setBusy(true);
+    setStreaming("");
+    // Track the last streamed chunk: driver sends full accumulated text each tick,
+    // so the last value == the complete reply even if lastAssistantText() selector fails.
+    let lastStream = "";
     try {
       const { system, prompt } = askPrompt(history, lang);
-      const answer = await complete(system, prompt);
-      setMsgs([...history, { role: "assistant", text: answer }]);
+      const answer = await runGen(system, prompt, {
+        needsSchema: false,
+        onStream: (p) => { lastStream = p; setStreaming(p); },
+      });
+      setMsgs([...history, { role: "assistant", text: answer || lastStream }]);
     } catch (e: any) {
       setMsgs([...history, { role: "assistant", text: String(e?.message ?? e) }]);
     } finally {
       setBusy(false);
+      setStreaming("");
     }
   }
 
@@ -383,7 +377,7 @@ export function AskAI({ t, lang, hasKey }: TabProps) {
       <div className="chat">
         {msgs.length === 0 && <div className="empty">{t.ask_empty}</div>}
         {msgs.map((m, i) => <div key={i} className={`msg ${m.role === "user" ? "user" : "ai"}`}>{m.text}</div>)}
-        {busy && <div className="msg ai">{t.generating}</div>}
+        {busy && <div className="msg ai">{streaming || t.generating}</div>}
         <div ref={endRef} />
       </div>
       <div className="chatbar">
