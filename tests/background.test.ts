@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const sendMessage = vi.fn().mockResolvedValue(undefined);
 const query = vi.fn().mockResolvedValue([{ id: 42 }]);
 const create = vi.fn();
+const get = vi.fn();
+const update = vi.fn();
 const toggle = vi.fn();
 let onActionClicked: () => void;
 const onMessageListeners: Array<(msg: any) => any> = [];
@@ -28,7 +30,10 @@ vi.mock("webextension-polyfill", () => ({
       query,
       sendMessage,
       create,
-      onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
+      get,
+      update,
+      // Tabs "finish loading" immediately.
+      onUpdated: { addListener: (fn: any) => fn(7, { status: "complete" }), removeListener: vi.fn() },
       onRemoved: { addListener: vi.fn() },
     },
     runtime: { onMessage: { addListener: (fn: any) => onMessageListeners.push(fn) } },
@@ -84,5 +89,37 @@ describe("background run-completion", () => {
     complete.mockRejectedValue(new Error("boom"));
     const res = await dispatchMessage({ __hoc: "run-completion", system: "s", prompt: "p" });
     expect(res).toEqual({ error: "boom" });
+  });
+});
+
+describe("background Gemini Gem Link (session-prime-app)", () => {
+  const GEM = "https://gemini.google.com/gem/G1?usp=sharing";
+  let tabs: Record<number, { id: number; url: string }>;
+  const prime = (appId: string) =>
+    dispatchMessage({ __hoc: "session-prime-app", provider: "gemini", appId, appName: appId, schemaText: "S", tables: [] });
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    getSettings.mockResolvedValue({ provider: "gemini", geminiAuthMode: "session", geminiGemUrl: GEM, apiKeys: {}, baseUrls: {} });
+    tabs = { 7: { id: 7, url: "https://gemini.google.com/gem/G1/convoA" } }; // showing ANOTHER app's conversation
+    get.mockImplementation(async (id: number) => tabs[id]);
+    query.mockImplementation(async ({ url }: { url: string }) =>
+      Object.values(tabs).filter((t) => t.url.startsWith(url.replace(/\*$/, ""))));
+    await import("../src/background/index");
+  });
+
+  it("navigates a tab showing another app's conversation to the Gem before sending", async () => {
+    update.mockImplementation(async (id: number, { url }: { url: string }) => { tabs[id].url = url; });
+    sendMessage.mockImplementation(async () => { tabs[7].url = "https://gemini.google.com/gem/G1/convoB"; return { text: "ok" }; });
+    const res = await prime("appB");
+    expect(update).toHaveBeenCalledWith(7, { url: GEM });
+    expect(res).toEqual({ ok: true });
+  });
+
+  it("errors, without sending, when signed-out Gemini redirects the Gem to plain chat", async () => {
+    update.mockImplementation(async (id: number) => { tabs[id].url = "https://gemini.google.com/app"; });
+    const res = await prime("appC");
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(res.error).toMatch(/Couldn't open your Gem/);
   });
 });

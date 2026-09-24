@@ -22,6 +22,7 @@ interface Connector {
   statusMsg: string; // signed-in probe tag
   newChatUrl: string; // where a fresh conversation starts
   isConvoUrl: (u: string) => boolean; // has the URL become a saved conversation?
+  mustStayOn?: string; // path the tab must be on, else we were redirected (Gem: "/gem/")
 }
 
 function connectorFor(provider: string, s: Settings): Connector {
@@ -34,6 +35,9 @@ function connectorFor(provider: string, s: Settings): Connector {
       newChatUrl: s.geminiGemUrl?.trim() || "https://gemini.google.com/app",
       // A Gem conversation is /gem/<id>/<convoId>; a plain chat is /app/<convoId>.
       isConvoUrl: (u) => /\/gem\/[^/]+\/[^/?#]+/.test(u) || /\/app\/[^/?#]+/.test(u),
+      // Signed out (or without access), Gemini redirects a Gem link to plain chat.
+      // Any /gem/ path counts: a share link may resolve to the Gem's own id.
+      mustStayOn: s.geminiGemUrl?.trim() ? "/gem/" : undefined,
     };
   }
   return {
@@ -123,56 +127,48 @@ function waitForTabLoad(tabId: number): Promise<void> {
 }
 
 /** Find or create a tab for a specific app's conversation. Prefers reusing an
- *  open tab (stored one → stored URL → any tab on the host) over a new one. */
+ *  open tab (stored one → one at the stored URL → any tab on the host) over a new
+ *  one. A reused tab may be showing another app's conversation, so it's always
+ *  navigated to this app's conversation — or a fresh chat if it has none yet. */
 async function ensureSessionTabForApp(conn: Connector, appId: string): Promise<number> {
   const key = keyFor(conn.provider, appId);
   const session = appSessions[key] ?? (appSessions[key] = {});
-  const activate = () => { if (activeKey !== key) { sessionTurn = null; activeKey = key; } };
+  if (activeKey !== key) { sessionTurn = null; activeKey = key; }
+  const dest = session.chatUrl ?? conn.newChatUrl;
+  const onDest = (u: string) => session.chatUrl
+    ? u.startsWith(session.chatUrl)
+    : u.startsWith(conn.newChatUrl.split("?")[0]) && !conn.isConvoUrl(u); // a fresh chat, not someone's conversation
 
-  // Re-use the stored tab if still open.
-  if (session.tabId != null) {
-    try {
-      await browser.tabs.get(session.tabId);
-      activate();
-      return session.tabId;
-    } catch {
-      delete session.tabId;
+  let tab = session.tabId != null ? await browser.tabs.get(session.tabId).catch(() => null) : null;
+  if (tab && !(tab.url ?? "").startsWith(conn.hostGlob.slice(0, -1))) tab = null; // user took it elsewhere — never hijack it
+  if (!tab && session.chatUrl) tab = (await browser.tabs.query({ url: `${session.chatUrl}*` }))[0] ?? null;
+  if (!tab) tab = (await browser.tabs.query({ url: conn.hostGlob }))[0] ?? null;
+
+  let tabId: number;
+  if (tab?.id != null) {
+    tabId = tab.id;
+    if (!onDest(tab.url ?? "")) {
+      await browser.tabs.update(tabId, { url: dest });
+      await waitForTabLoad(tabId);
+      if (!session.chatUrl) sessionTurn = null; // a fresh conversation knows nothing yet
     }
+  } else {
+    const created = await browser.tabs.create({ url: dest, active: false });
+    if (created.id == null) throw new Error(`Could not open a ${conn.provider} tab.`);
+    await waitForTabLoad(created.id);
+    tabId = created.id;
+    sessionTurn = null;
   }
+  session.tabId = tabId;
+  assertOnPage(conn, (await browser.tabs.get(tabId)).url);
+  return tabId;
+}
 
-  // Find an open tab already at the stored conversation URL.
-  if (session.chatUrl) {
-    const byUrl = await browser.tabs.query({ url: `${session.chatUrl}*` });
-    if (byUrl[0]?.id != null) {
-      session.tabId = byUrl[0].id;
-      activate();
-      return session.tabId;
-    }
+/** Throw if the site redirected us off the page we need (Gem → plain Gemini). */
+function assertOnPage(conn: Connector, url: string | undefined): void {
+  if (conn.mustStayOn && !(url ?? "").includes(conn.mustStayOn)) {
+    throw new Error("Couldn't open your Gem — Gemini opened plain chat instead. Sign in to Google in this browser with an account that can open the Gem, then press Link again.");
   }
-
-  // Reuse any open tab on this host rather than opening a new one.
-  const anyTabs = await browser.tabs.query({ url: conn.hostGlob });
-  if (anyTabs[0]?.id != null) {
-    session.tabId = anyTabs[0].id!;
-    // Navigate it to the stored conversation (or the new-chat entry) if it's elsewhere.
-    const dest = session.chatUrl ?? conn.newChatUrl;
-    const cur = anyTabs[0].url ?? "";
-    if (!cur.startsWith(dest.split("?")[0])) {
-      await browser.tabs.update(session.tabId, { url: dest });
-      await waitForTabLoad(session.tabId);
-    }
-    activate();
-    return session.tabId;
-  }
-
-  // No tab on this host at all — open one.
-  const url = session.chatUrl ?? conn.newChatUrl;
-  const created = await browser.tabs.create({ url, active: false });
-  if (created.id == null) throw new Error(`Could not open a ${conn.provider} tab.`);
-  await waitForTabLoad(created.id);
-  session.tabId = created.id;
-  activate();
-  return created.id;
 }
 
 /** Find any tab on the connector's host (generic fallback when no app is active). */
@@ -272,6 +268,7 @@ async function runSessionPrimeApp(msg: {
       await new Promise<void>((r) => setTimeout(r, 600));
       tab = await browser.tabs.get(tabId).catch(() => null);
     }
+    assertOnPage(conn, tab?.url); // a late client-side redirect off the Gem — don't store it as this app's chat
     if (tab?.url && conn.isConvoUrl(tab.url)) {
       appSessions[key] = { ...(appSessions[key] ?? {}), chatUrl: tab.url, tabId };
     }

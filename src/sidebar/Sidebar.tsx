@@ -363,7 +363,9 @@ export function Sidebar() {
           onClick={() => setSettingsOpen((o) => !o)}>⚙</button>
       </header>
 
-      {isSession && appName && (
+      {isSession && schemaState === "err" ? (
+        <div className="app-strip err">{schemaErr}</div>
+      ) : isSession && appName && (
         <div className="app-strip" title={appId ?? ""}>
           {schemaState === "ok" ? "✓ " : ""}{appName}
         </div>

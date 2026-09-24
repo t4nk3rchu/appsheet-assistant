@@ -16,8 +16,13 @@ function composer(): HTMLElement | null {
   return document.querySelector<HTMLElement>('.ql-editor[contenteditable="true"]');
 }
 
-/** True when we appear to be on a login screen (no composer + a sign-in link). */
+/** True when not signed in to Google. Signed-out Gemini still shows a composer
+ *  (guest chat, no Gems), so check for the "Sign in" link (ServiceLogin) first;
+ *  signed-in pages link the avatar to SignOutOptions instead.
+ *  ponytail: ServiceLogin selector not yet live-verified — re-check if the
+ *  status is wrong while signed out. */
 function needsLogin(): boolean {
+  if (document.querySelector('a[href*="accounts.google.com/ServiceLogin"]')) return true;
   if (composer()) return false;
   return /\/(signin|accounts)/.test(location.pathname) ||
     !!document.querySelector('a[href*="accounts.google.com"], a[href*="/signin"]');

@@ -47,7 +47,7 @@ export async function runGen(system: string, prompt: string, opts: GenOpts = {})
       __hoc: "session-generate", provider: s.provider, system, prompt, schemaText, tables,
       needsSchema: !!opts.needsSchema, skillSource: s.claudeSkillSource, skillName: s.claudeSkillName, streamId,
     });
-    if (res?.needsLogin) throw new Error("Log into your AI session, then try again.");
+    if (res?.needsLogin) throw new Error(signInMsg(s.provider));
     if (res?.error) throw new Error(res.error);
     return res?.text ?? "";
   } finally {
@@ -63,6 +63,10 @@ export async function primeApp(provider: string, appId: string, appName: string,
     __hoc: "session-prime-app", provider, appId, appName,
     schemaText: buildSchemaContext(tables), tables,
   });
-  if (res?.needsLogin) throw new Error("Log into your AI session, then try again.");
+  if (res?.needsLogin) throw new Error(signInMsg(provider));
   if (res?.error) throw new Error(res.error);
 }
+
+const signInMsg = (provider: string) => provider === "gemini"
+  ? "Not signed in to Google in this browser — sign in at gemini.google.com (Gems need an account), then press Link again."
+  : "Not signed in to claude.ai in this browser — sign in, then try again.";

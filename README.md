@@ -153,6 +153,9 @@ write or edit changes by hand in the Build tab.
 - **"Add your API key in Settings first"** — enter your key in **⚙**.
 - **"Press Link in the header…"** — you're in claude.ai / Gemini sign-in mode and this
   app isn't linked yet; click **Link**.
+- **"Couldn't open your Gem"** — Gems need a signed-in Google account. Sign in to
+  Google in the same Firefox window the add-on runs in (not just another browser or
+  profile), with an account that can open the Gem, then press **Link** again.
 - **"Couldn't read the AI's JSON"** — click **Generate** again, or fix the JSON in the
   box by hand; the change list updates as you type.
 

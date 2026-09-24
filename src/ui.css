@@ -94,6 +94,7 @@ body {
 .schema-btn.schema-ok { border-color: var(--ok); color: var(--ok); }
 .schema-btn.schema-err { border-color: var(--danger); color: var(--danger); }
 .schema-btn.schema-checking { opacity: .6; }
+.app-strip.err { white-space: normal; } /* show the whole Link error, not an ellipsis */
 .app-strip {
   padding: 3px 12px; font-size: 11px; color: var(--text-dim);
   background: var(--bg-elev); border-bottom: 1px solid var(--border);
