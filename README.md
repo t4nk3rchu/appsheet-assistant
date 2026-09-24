@@ -23,7 +23,10 @@ Download the zip for your browser from the
 2. Open `chrome://extensions` (or `edge://extensions`) → turn on **Developer mode**.
 3. Click **Load unpacked** → pick the unzipped folder.
 
-**Firefox** (`…-firefox.zip`) — the zip is not signed by Mozilla, so:
+**Firefox** — if the release has a signed `…-firefox.xpi`, open it in Firefox and click
+**Add**. That's it; it stays installed.
+
+Otherwise use `…-firefox.zip`, which is not signed by Mozilla:
 
 - *Any Firefox, temporary:* `about:debugging#/runtime/this-firefox` → **Load Temporary
   Add-on…** → pick the zip. It is removed when Firefox restarts.
@@ -126,6 +129,13 @@ git tag v1.3.0 && git push origin v1.3.0
 builds both targets, and attaches `appsheet-copilot-<version>-firefox.zip` and
 `…-chrome.zip` to a GitHub Release. It fails if the tag doesn't match the built
 manifest version.
+
+**Signed Firefox build (optional).** Add repository secrets `AMO_JWT_ISSUER` and
+`AMO_JWT_SECRET` (from https://addons.mozilla.org/developers/addon/api/key/) and the
+workflow also has Mozilla sign the Firefox build on the *unlisted* channel (not
+published on AMO) and attaches `appsheet-copilot-<version>-firefox.xpi`. Mozilla signs
+each version once, so a re-run for an already-signed version fails; bump the version
+instead.
 
 ## Packaging for Firefox Add-ons (AMO)
 

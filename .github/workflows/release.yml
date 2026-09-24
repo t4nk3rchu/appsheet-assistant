@@ -25,7 +25,12 @@ jobs:
 
       # Both targets build into dist/, so zip each one before the next build wipes it.
       # Zip from inside dist/ so manifest.json sits at the zip root (required to install).
-      - name: Build zips
+      # Signing is optional: runs only when the AMO secrets are set (Settings → Secrets → Actions).
+      # web-ext reads WEB_EXT_API_KEY / WEB_EXT_API_SECRET from the environment.
+      - name: Build zips (+ signed Firefox .xpi)
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: |
           mkdir -p release
           for target in firefox chrome; do
@@ -36,6 +41,14 @@ jobs:
               exit 1
             fi
             (cd dist && zip -qr "../release/appsheet-copilot-$version-$target.zip" .)
+            if [ "$target" = firefox ] && [ -n "$WEB_EXT_API_KEY" ]; then
+              # Unlisted = signed for self-distribution, not published on addons.mozilla.org.
+              # AMO wants readable source because dist/ is bundled.
+              git archive --format=zip -o "$RUNNER_TEMP/source.zip" HEAD
+              npx web-ext sign -s dist -a "$RUNNER_TEMP/signed" --channel unlisted \
+                --upload-source-code "$RUNNER_TEMP/source.zip"
+              mv "$RUNNER_TEMP"/signed/*.xpi "release/appsheet-copilot-$version-firefox.xpi"
+            fi
           done
           ls -l release
 
