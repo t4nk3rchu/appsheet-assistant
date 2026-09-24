@@ -58,14 +58,16 @@ Gemini tab and reads the answer back, so it uses your existing subscription.
 
 - **Claude:** choose *Sign in (claude.ai session)*, click **Sign in to claude.ai**, log
   in, then click **Refresh** until it shows **✓ Signed in**.
-  If you've installed the [AppSheet Architect skill](https://github.com/t4nk3rchu/appsheet-architect)
+  Optional: if you've installed the [AppSheet Architect skill](https://github.com/t4nk3rchu/appsheet-architect)
   on claude.ai, tick *"I have the AppSheet Architect skill installed"* and enter its
-  name — requests then use the skill instead of re-sending the instructions.
-- **Gemini:** create a Gem at [gemini.google.com](https://gemini.google.com) and paste
-  the contents of [`instruction.md`](./instruction.md) into its instructions (the add-on
-  doesn't send them, so the Gem must know the format). Then choose
-  *Sign in (gemini.google.com Gem)*, paste the Gem's link (`https://gemini.google.com/gem/…`)
-  into **Gem URL**, and click **Open gemini.google.com** to check you're signed in.
+  name — each request then also calls the skill.
+- **Gemini:** choose *Sign in (gemini.google.com Gem)* and click
+  **Open gemini.google.com** to check you're signed in. **Gem URL** is optional: leave
+  it empty to use plain Gemini, or paste a Gem's link (`https://gemini.google.com/gem/…`)
+  to work inside that Gem.
+
+The add-on sends each tool's instructions the first time you use it in a
+conversation, so neither needs any special setup.
 
 **Link each app once**
 
@@ -148,9 +150,9 @@ write or edit changes by hand in the Build tab.
 - **Status says "Not signed in" / the claude.ai or Gemini tab doesn't respond** —
   reload that tab (tabs opened before the add-on was installed or updated can't be
   reached), make sure you're logged in, then click **Refresh**.
-- **Buttons are greyed out with "Add your API key in Settings first"** — in API-key
-  mode, enter your key in **⚙**. In claude.ai / Gemini sign-in mode it means this app
-  isn't linked yet: click **Link** in the header.
+- **"Add your API key in Settings first"** — enter your key in **⚙**.
+- **"Press Link in the header…"** — you're in claude.ai / Gemini sign-in mode and this
+  app isn't linked yet; click **Link**.
 - **"Couldn't read the AI's JSON"** — click **Generate** again, or fix the JSON in the
   box by hand; the change list updates as you type.
 

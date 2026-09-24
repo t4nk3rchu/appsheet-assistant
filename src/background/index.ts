@@ -2,7 +2,7 @@ import browser from "webextension-polyfill";
 import { getSettings, type Settings } from "../lib/storage";
 import { getProvider, anthropic } from "../lib/providers";
 import type { Table } from "../lib/tables";
-import { buildSessionMessage, decideTurn, hashSchema, type ClaudeTurnState } from "../lib/claude-msg";
+import { buildSessionMessage, decideTurn, hashSchema, hashText, type ClaudeTurnState } from "../lib/claude-msg";
 
 // One managed chat conversation (claude.ai or gemini.google.com). Reset on switch/close.
 let sessionTurn: ClaudeTurnState | null = null;
@@ -206,11 +206,10 @@ browser.tabs.onRemoved.addListener((tabId) => {
   }
 });
 
-// Session-mode generation for ALL tools. Builds a lean message (Claude:
-// slash-command the skill or inject the spec once; Gemini: the Gem holds the
-// instructions, so just schema-once + prompt), primes the schema once for
-// schema-dependent tools, and returns the raw reply text (the Build tab extracts
-// JSON from it). Optionally streams deltas to the sidebar via streamId.
+// Session-mode generation for ALL tools. Builds a lean message (each tool's
+// instructions once per conversation, the schema only when it changed, plus a
+// claude.ai skill slash command if configured) and returns the raw reply text
+// (the Build tab extracts JSON from it). Optionally streams deltas via streamId.
 browser.runtime.onMessage.addListener((message: unknown) => {
   const msg = message as any;
   if (!msg || msg.__hoc !== "session-generate") return undefined;
@@ -226,15 +225,12 @@ async function runSessionGenerate(msg: {
     const conn = connectorFor(msg.provider, settings);
     const tabId = await ensureSessionTab(conn);
     const schemaHash = msg.needsSchema ? hashSchema(msg.tables) : (sessionTurn?.schemaHash ?? "noschema");
-    const { primed, schemaChanged, next } = decideTurn(sessionTurn, schemaHash, tabId);
-    // Gemini: the Gem carries the instructions, so don't inject the spec/skill —
-    // send schema-once + prompt (account source with an empty skill name = no slash).
-    const gem = conn.provider === "gemini";
+    const { systemSent, schemaChanged, next } = decideTurn(sessionTurn, schemaHash, tabId, hashText(msg.system));
+    const useSkill = conn.provider === "claude" && msg.skillSource === "account";
     const text = buildSessionMessage({
-      skillSource: gem ? "account" : msg.skillSource,
-      skillName: gem ? "" : msg.skillName,
-      system: msg.system, prompt: msg.prompt, schemaText: msg.schemaText,
-      needsSchema: msg.needsSchema, alreadyPrimed: primed, schemaChanged,
+      skillName: useSkill ? msg.skillName.trim() : "",
+      system: msg.system, systemSent, prompt: msg.prompt, schemaText: msg.schemaText,
+      needsSchema: msg.needsSchema, schemaChanged,
     });
     const res: any = await browser.tabs.sendMessage(tabId, { __hoc: conn.driveMsg, text, expectJson: false, streamId: msg.streamId });
     if (res?.needsLogin) return { needsLogin: true };
@@ -279,7 +275,8 @@ async function runSessionPrimeApp(msg: {
     if (tab?.url && conn.isConvoUrl(tab.url)) {
       appSessions[key] = { ...(appSessions[key] ?? {}), chatUrl: tab.url, tabId };
     }
-    sessionTurn = { primed: true, schemaHash: hashSchema(msg.tables), tabId };
+    // The schema is in the conversation now; no tool's instructions are yet.
+    sessionTurn = { sent: [], schemaHash: hashSchema(msg.tables), tabId };
     return { ok: true };
   } catch (e: any) {
     return { error: String(e?.message ?? e) };

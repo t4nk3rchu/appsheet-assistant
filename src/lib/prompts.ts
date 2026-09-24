@@ -93,7 +93,7 @@ export function buildSchemaContext(tables: Table[]): string {
  * set_column, add_format_rule, set_format_rule. (Views/actions are a later pass.)
  * Ported/condensed from the original extension's hocChangesetPrompt.
  */
-export function changesetPrompt(userAsk: string, tables: Table[], lang: Lang, instructions?: string, skills?: Skill[]) {
+export function changesetPrompt(userAsk: string, lang: Lang, instructions?: string, skills?: Skill[]) {
   const L = lang === "vi" ? "Vietnamese" : "English";
   const houseRules = instructions && instructions.trim()
     ? `\n## App conventions (user-provided — follow these; they OVERRIDE defaults where they conflict)\n${instructions.trim()}\n`
@@ -190,10 +190,12 @@ ${renderActionTypeProps()}
 - Only include fields the user asked to set; omit empty fields.
 - Wrap SELECT(...) in SORT(...) when order matters.
 - IDEMPOTENT: re-applying is safe. An add_view/add_action/add_slice/add_format_rule whose "name" already exists UPDATES that item in place (no duplicate); add_virtual_column and add_bot are SKIPPED if the name exists. To edit an existing view/action/slice/format-rule use the set_* op with its current name; to edit an existing (virtual) column use set_column.
-
-${buildSchemaContext(tables)}
+- The app schema ("## App schema") is given separately — use only names from it.
 
 Output JSON only. The user writes in ${L}.`;
+  // The schema is NOT in `system`: runGen adds it (API: appended every call;
+  // session: sent once, and again only when it changes), so the ~15k spec
+  // isn't re-sent to a chat every time the schema changes.
   return { system, prompt: userAsk };
 }
 

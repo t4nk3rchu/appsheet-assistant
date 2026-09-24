@@ -27,11 +27,10 @@ export function isSessionMode(s: Settings): boolean {
 
 export async function runGen(system: string, prompt: string, opts: GenOpts = {}): Promise<string> {
   const s = await getSettings();
-  // Everything except session mode goes through the normal completion path.
-  if (!isSessionMode(s)) return complete(system, prompt);
-
   const tables = opts.tables ?? [];
   const schemaText = opts.needsSchema ? buildSchemaContext(tables) : "";
+  // Everything except session mode goes through the normal completion path.
+  if (!isSessionMode(s)) return complete(schemaText ? `${system}\n\n${schemaText}` : system, prompt);
 
   let streamId: string | undefined;
   let onMsg: ((m: unknown) => void) | undefined;

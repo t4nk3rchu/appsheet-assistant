@@ -329,8 +329,10 @@ export function Sidebar() {
   }, [s]);
 
   if (!s) return null;
-  const t = dict(s.lang);
   const isSession = isSessionMode(s);
+  // Sign-in modes need no key — what's missing there is Link, so the tabs'
+  // "needKey" notice says that instead.
+  const t = isSession ? { ...dict(s.lang), needKey: dict(s.lang).needSchema } : dict(s.lang);
   const hasKey = isSession ? schemaState === "ok" : !!s.apiKeys[s.provider]?.trim();
   const Active = TABS.find((x) => x.id === active)!.C;
   const showChat = active === "ask" && !settingsOpen;

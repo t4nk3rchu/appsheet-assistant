@@ -71,7 +71,7 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, provid
       const use = live.length ? live : tables;
       setTbls(use);
       if (!use.length) { setErr(t.build_editorNotReady); return; }
-      const { system, prompt } = changesetPrompt(ask, use, lang, instructions, skills);
+      const { system, prompt } = changesetPrompt(ask, lang, instructions, skills);
       // runGen routes by provider/mode; needsSchema so Claude session mode primes
       // the schema (once). The reply is raw text — extract the JSON changeset.
       let raw = (await runGen(system, prompt, { needsSchema: true, tables: use })).trim()
