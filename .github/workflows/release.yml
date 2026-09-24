@@ -12,9 +12,9 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
 
@@ -48,6 +48,9 @@ jobs:
               git archive --format=zip -o "$RUNNER_TEMP/source.zip" HEAD
               npx web-ext sign -s dist -a "$RUNNER_TEMP/signed" --channel listed \
                 --approval-timeout 0 --upload-source-code "$RUNNER_TEMP/source.zip"
+              echo "::notice::Submitted Firefox $version to AMO — check the Developer Hub for review status"
+            elif [ "$target" = firefox ]; then
+              echo "::warning::AMO_JWT_ISSUER / AMO_JWT_SECRET not visible to this run — skipped AMO submission"
             fi
           done
           ls -l release
