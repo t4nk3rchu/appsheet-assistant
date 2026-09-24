@@ -1,213 +1,162 @@
 # AppSheet Copilot
 
-An open-source, cross-browser (Firefox 142+ / Chrome) extension that adds an AI
-assistant to the **AppSheet editor**. It drives the editor UI to apply
-**structural** changes the AppSheet API can't — new columns, views, actions,
-slices, format rules — from a validated JSON **changeset**, optionally generated
-for you by an AI provider (bring your own key). Nothing is saved until you click
-**Save** in AppSheet.
+A Firefox add-on that puts an AI assistant next to the **AppSheet editor**. Describe
+what you want — a column, a view, an action, a bot — and it proposes the changes,
+shows you the list, and clicks through the editor to build them for you. Nothing is
+saved until you press **Save** in AppSheet yourself.
+
+It can also write, explain and fix AppSheet expressions, suggest column types, and
+answer AppSheet questions.
 
 > Originally a port of *Assistant for AppSheet* by Hoadata —
-> https://www.hocappsheet.online. This is an independent, from-scratch rebuild —
-> it does not reuse the original project's name, icons, or store copy. Licensed
-> under the MIT License (see [`LICENSE`](./LICENSE)).
+> https://www.hocappsheet.online. This is an independent, from-scratch rebuild,
+> licensed under the MIT License (see [`LICENSE`](./LICENSE)).
 
 ## Install
 
-Download the zip for your browser from the
-[latest release](https://github.com/t4nk3rchu/appsheet-assistant/releases/latest).
+Install from **[addons.mozilla.org](https://addons.mozilla.org/en-US/firefox/addon/appsheet-copilot/)**.
+Requires Firefox 142 or newer. Updates install automatically.
 
-**Chrome / Edge** (`…-chrome.zip`)
+Open the assistant with the **toolbar icon** or **Alt+A**. It opens as a sidebar.
 
-1. Unzip it to a folder you'll keep (the browser loads from that folder).
-2. Open `chrome://extensions` (or `edge://extensions`) → turn on **Developer mode**.
-3. Click **Load unpacked** → pick the unzipped folder.
+## Quick start
 
-**Firefox** — install from
-[addons.mozilla.org](https://addons.mozilla.org/en-US/firefox/addon/appsheet-copilot/)
-(signed, auto-updates).
+1. Open your app in the AppSheet editor (`appsheet.com`).
+2. Open the sidebar (toolbar icon or **Alt+A**).
+3. Click **⚙** and pick an AI provider — see [Choose an AI provider](#choose-an-ai-provider).
+4. On the **Build** tab, describe what you want, e.g.
+   *"Add a Status column (Enum: New, Doing, Done) to Tasks and a view grouped by Status."*
+5. Click **Generate**. The AI's changes appear as editable JSON with a plain-language
+   list underneath. Problems (e.g. a table name that doesn't exist) are flagged.
+6. Click **Build now**. The add-on fills in the editor for you, step by step. Don't
+   click around the editor while it works.
+7. Review the result in AppSheet, then click **Save** in the editor to keep it — or
+   discard the changes there.
 
-To test a release zip before it's on AMO, use `…-firefox.zip` (not signed by Mozilla):
+## Choose an AI provider
 
-- *Any Firefox, temporary:* `about:debugging#/runtime/this-firefox` → **Load Temporary
-  Add-on…** → pick the zip. It is removed when Firefox restarts.
-- *Permanent:* use Firefox Developer Edition, Nightly or ESR, set
-  `xpinstall.signatures.required` to `false` in `about:config`, then `about:addons` →
-  ⚙ → **Install Add-on From File…** → pick the zip.
+Click **⚙** in the sidebar header, then pick a **Provider**.
 
-## What it can change
+| Provider | Sign-in option | What you need |
+|---|---|---|
+| **Claude (claude.ai)** | Sign in (claude.ai session) | A claude.ai account. No API key. |
+| | API key (Anthropic) | An API key from [console.anthropic.com](https://console.anthropic.com). |
+| **Google Gemini** | Sign in (gemini.google.com Gem) | A Google account and a Gem you create. No API key. |
+| | API key (Generative Language) | A key from [Google AI Studio](https://aistudio.google.com/app/apikey). |
+| **DeepSeek** | API key | A key from the [DeepSeek platform](https://platform.deepseek.com/). |
 
-It replays an ordered `{"changes":[…]}` changeset into the editor, validating
-every name against the live app first. Supported ops:
+API keys are stored only in your browser. **Base URL** is optional; point DeepSeek at
+a local OpenAI-compatible server to use your own model, e.g. Ollama
+`http://localhost:11434/v1` or LM Studio `http://localhost:1234/v1`.
 
-- **Columns** — `set_column` (type, App formula, Valid If, Show/Editable/Require/Reset,
-  Enum/EnumList base-type Ref, and any type-specific property) and `add_virtual_column`.
-- **Table settings** — `set_table` (security filter, "are updates allowed").
-- **Views** — `add_view`/`set_view` for all 11 view types, including:
-  - **dashboards** (embed other views via `viewEntries`),
-  - **charts** (`chartType` + `chartColumns`, filtered by chart type),
-  - **table column show/hide** (`columnOrder` + `viewColumns`),
-  - Sort by / Group by, and any other view property via the `properties` escape-hatch.
-- **Slices** — `add_slice`/`set_slice` (Row filter condition).
-- **Actions** — `add_action`/`set_action` (all action types incl. COMPOSITE/grouped,
-  SET_COLUMN_VALUE assignments, REF_ACTION, navigation).
-- **Format rules** — `add_format_rule`/`set_format_rule`.
-- **Bots / Automation** — `add_bot` with a **data-change** event (`table`, `condition`,
-  `dataChangeType`) or a **scheduled** event (frequency + time/day/week/timezone,
-  optional **For Each Row In Table**), plus process steps:
-  - **Run a task** — email (`to`/`cc`/`bcc`/`subject`/`body`, `Reply To`, `From` name,
-    …), notification (title/body/deep-link), or webhook (url/verb/contentType/body/headers).
-  - **Run a data action** — an existing action, or a custom run-action-on-rows.
+### Using claude.ai or a Gemini Gem (no API key)
 
-**Idempotent re-runs.** Running the same changeset twice does not create duplicates:
-`add_view` / `add_action` / `add_slice` / `add_format_rule` **upsert** (open the
-existing same-named item and update it in place); `add_virtual_column` and `add_bot`
-**skip** if the name already exists (use `set_column` to update a virtual column).
+In these modes the add-on types your request into your own logged-in claude.ai or
+Gemini tab and reads the answer back, so it uses your existing subscription.
 
-The full changeset format (per-op fields, examples) is documented in
-[`instruction.md`](./instruction.md) in this repo (mirrored into the
-[AppSheet Architect skill](https://github.com/t4nk3rchu/appsheet-architect)'s
-`references/extension-changeset.md`).
+**One-time setup**
 
-## Icons
+- **Claude:** choose *Sign in (claude.ai session)*, click **Sign in to claude.ai**, log
+  in, then click **Refresh** until it shows **✓ Signed in**.
+  If you've installed the [AppSheet Architect skill](https://github.com/t4nk3rchu/appsheet-architect)
+  on claude.ai, tick *"I have the AppSheet Architect skill installed"* and enter its
+  name — requests then use the skill instead of re-sending the instructions.
+- **Gemini:** create a Gem at [gemini.google.com](https://gemini.google.com) and paste
+  the contents of [`instruction.md`](./instruction.md) into its instructions (the add-on
+  doesn't send them, so the Gem must know the format). Then choose
+  *Sign in (gemini.google.com Gem)*, paste the Gem's link (`https://gemini.google.com/gem/…`)
+  into **Gem URL**, and click **Open gemini.google.com** to check you're signed in.
 
-The icons in [`public/icons/`](./public/icons) (`icon48.png`, `icon128.png`) are a
-magic-wand-and-sparkles mark on an AppSheet-green rounded square, generated from
-an SVG (see the project's icon SVG). They live under `public/` because Vite copies
-that directory verbatim into the build output root, so the manifest's relative
-`icons/icon48.png` references resolve.
+**Link each app once**
 
-## Tech stack
+A **Link** button appears in the sidebar header. With an AppSheet app open, click it:
+the add-on starts a conversation for that app and sends it the app's structure.
+The app's name then shows under the header with a **✓**. The tools stay locked
+until the app is linked.
 
-- TypeScript
-- [Vite](https://vitejs.dev/) + [`vite-plugin-web-extension`](https://github.com/aklinker1/vite-plugin-web-extension)
-- React
-- [`webextension-polyfill`](https://github.com/mozilla/webextension-polyfill) (all extension API access goes through `browser.*`)
-- [`fflate`](https://github.com/101arrowz/fflate) for reading uploaded `.zip` skill packages (no `eval`)
-- [Vitest](https://vitest.dev/) for unit tests
-- [`web-ext`](https://github.com/mozilla/web-ext) for linting/packaging
+Each app keeps its own conversation. Switch to another app's editor tab and the
+add-on follows automatically; press **Link** again only for an app you haven't linked
+yet (or after restarting Firefox).
 
-## Building
+**While you work**
 
-One source tree, two targets, selected via the `TARGET` environment variable:
+- Keep the claude.ai / Gemini tab open, and don't type in it while the add-on is
+  waiting for an answer. The add-on reuses an open tab rather than opening new ones.
+- These conversations appear in your claude.ai / Gemini history like any other chat.
 
-```bash
-npm install
+## The tools
 
-# Firefox (dev server / watch build via web-ext)
-npm run dev
+| Tab | What it does |
+|---|---|
+| **Build** | Describe a change → review → **Build now** applies it in the editor. |
+| **Formula** | Describe what an expression should do (or paste one to improve) → get the expression. |
+| **Explain** | Paste an expression → plain-language explanation. |
+| **Fix** | Paste a broken expression and its error → corrected expression. |
+| **Ask AI** | Chat about AppSheet: syntax, slices, security filters, automation… |
+| **Types** | List column names → suggested types → **Apply to editor** sets them in the column grid. |
 
-# Production builds
-npm run build:firefox
-npm run build:chrome
+Formula, Explain and Fix have an optional **Context** section: pick the table and
+column you're working on (read live from the editor) so the AI uses real names.
 
-# Lint the built extension (Firefox output)
-npm run lint:ext
-```
+**Settings** (⚙) also has:
 
-> **Windows note:** the `dev`/`build:*` scripts set `TARGET` inline
-> (`TARGET=firefox vite`), which works in POSIX shells (bash, zsh, Git Bash, WSL).
-> On native `cmd.exe`/PowerShell, run them via **Git Bash**/WSL, or set the
-> variable first (e.g. `$env:TARGET="firefox"; npx vite` in PowerShell).
+- **Build App conventions** — house rules the AI follows on every Build, e.g.
+  *"Always add a confirmation to delete actions."*
+- **Skills** — upload `.md` / `.skill` files or a `.zip` package; the AI applies the
+  ones that match your request.
+- **VI / EN** (header) — interface and answer language. **☾ / ☀** — dark mode.
 
-## Testing
+## What Build can change
 
-```bash
-npm test          # vitest run
-npx tsc --noEmit  # type-check
-```
+Supported changes:
 
-## Releasing
+- **Columns** — type, App formula, Valid If, Show/Editable/Require/Reset, Enum/EnumList
+  (incl. base type Ref) and type-specific properties; add virtual columns.
+- **Table settings** — security filter, allowed updates.
+- **Views** — all 11 view types, including dashboards, charts, table column show/hide,
+  sort and group.
+- **Slices** — row filter condition.
+- **Actions** — all action types, including grouped actions, set-column-value and
+  navigation.
+- **Format rules.**
+- **Bots / Automation** — data-change or scheduled events, with email, notification,
+  webhook or data-action steps.
 
-Bump `version` in both `package.json` and `src/manifest.ts`, commit, then push a
-matching tag:
+Running the same request twice doesn't create duplicates: views, actions, slices and
+format rules with the same name are updated in place; existing virtual columns and
+bots are skipped.
 
-```bash
-git tag v1.3.0 && git push origin v1.3.0
-```
+The JSON format is documented in [`instruction.md`](./instruction.md) if you want to
+write or edit changes by hand in the Build tab.
 
-[`.github/workflows/release.yml`](./.github/workflows/release.yml) runs the tests,
-builds both targets, and attaches `appsheet-copilot-<version>-firefox.zip` and
-`…-chrome.zip` to a GitHub Release. It fails if the tag doesn't match the built
-manifest version.
+## Safety and privacy
 
-**AMO submission (optional).** Add repository secrets `AMO_JWT_ISSUER` and
-`AMO_JWT_SECRET` (from https://addons.mozilla.org/developers/addon/api/key/, on an
-account that owns the add-on) and the workflow also submits the Firefox build as a new
-version of the public AMO listing, with the source code attached for review. It doesn't
-wait for review; the version goes live, and existing users auto-update, once Mozilla
-approves it. AMO accepts each version number once, so a re-run for an already-submitted
-version fails; bump the version instead.
+- **Nothing is saved automatically.** Changes stay unsaved in the editor until you
+  press **Save** in AppSheet.
+- **Structure only.** It edits app configuration, never your rows or data.
+- **Backup first.** Before building, a copy of the app's configuration is kept in
+  your browser's local storage (last 5).
+- **What leaves your browser:** only when you use an AI tool, your request plus the
+  open app's structure (table and column names, types, formulas) go to the provider
+  you chose — or into your own claude.ai / Gemini chat in sign-in mode.
 
-## Packaging for Firefox Add-ons (AMO)
+## Troubleshooting
 
-```bash
-npm run build:firefox
-npx web-ext build -s dist -a web-ext-artifacts --overwrite-dest   # -> submittable zip
-```
+- **"Open the AppSheet editor tab first"** — make the AppSheet editor the active tab
+  and wait for it to finish loading. After installing or updating the add-on, reload
+  the AppSheet tab once.
+- **Status says "Not signed in" / the claude.ai or Gemini tab doesn't respond** —
+  reload that tab (tabs opened before the add-on was installed or updated can't be
+  reached), make sure you're logged in, then click **Refresh**.
+- **Buttons are greyed out with "Add your API key in Settings first"** — in API-key
+  mode, enter your key in **⚙**. In claude.ai / Gemini sign-in mode it means this app
+  isn't linked yet: click **Link** in the header.
+- **"Couldn't read the AI's JSON"** — click **Generate** again, or fix the JSON in the
+  box by hand; the change list updates as you type.
 
-Because the code is bundled/minified, AMO requires source + build instructions on
-review — point reviewers at this repo and the build steps above. The manifest
-sets `strict_min_version: 142` (the floor for `data_collection_permissions` on
-Firefox/Android) and declares that the optional AI feature transmits app structure
-to the provider you configure.
+## Building from source
 
-## Providers
-
-The extension supports four providers. Switch between them in Settings → Provider.
-
-### Session providers (no API key)
-
-These drive your **already-logged-in browser tab** — no API key required.
-
-#### Claude (claude.ai session)
-
-Uses your claude.ai subscription. Settings → Provider → **Claude** → Auth → **Sign in (claude.ai session)**.
-
-- Optional: if you have the [AppSheet Architect skill](https://github.com/t4nk3rchu/appsheet-architect) installed on claude.ai, tick "I have the AppSheet Architect skill" and enter its name — the extension sends `/<skillName> <prompt>` instead of injecting the full spec each time.
-- Without the skill: the extension injects the AppSheet schema primer on the first message of each app conversation and reuses it for the rest of the session.
-
-#### Gemini (Gemini Gem session)
-
-Uses a **Gem** you create on [gemini.google.com](https://gemini.google.com). The Gem holds the AppSheet instructions; the extension never re-injects them. Settings → Provider → **Gemini** → Auth → **Sign in (gemini.google.com Gem)** → paste the Gem URL.
-
-1. Create a Gem at gemini.google.com with the [AppSheet Architect instructions](https://github.com/t4nk3rchu/appsheet-architect) as its system prompt.
-2. Paste the Gem URL (e.g. `https://gemini.google.com/gem/<id>`) in Settings.
-
-### Per-app sessions and the Link button
-
-When using a session provider, each AppSheet app gets its own dedicated
-conversation thread. The **Link** button (header, session mode only) connects
-the current app:
-
-1. Detects the open AppSheet editor app (ID + name + schema).
-2. Finds or reuses an existing conversation for this app (stored by `provider:appId`).
-3. Sends the schema once; all subsequent requests in that session skip re-priming.
-
-App switches are detected automatically (browser tab activate / page load) — the
-extension reconnects to the right conversation without pressing Link again, as long
-as the browser tab with the session site is still open.
-
-### API-key providers (bring your own key)
-
-- **Google Gemini** (`:generateContent`) — key from [Google AI Studio](https://aistudio.google.com/app/apikey).
-- **DeepSeek** (OpenAI-compatible `chat/completions`) — key from the [DeepSeek platform](https://platform.deepseek.com/).
-- **Claude API** — Anthropic Messages API key from [console.anthropic.com](https://console.anthropic.com). Select Provider → Claude → Auth → API key.
-
-Enter the key in Settings → API key.
-
-### Local models (Ollama / LM Studio)
-
-Each API provider's base URL is user-configurable. Point the DeepSeek adapter at any OpenAI-compatible local server:
-
-- Ollama: `http://localhost:11434/v1`
-- LM Studio: `http://localhost:1234/v1`
-
-## Safety contract
-
-The assistant never auto-saves. Every change is user-confirmed via an explicit
-**Apply** click, and a config backup is written to `browser.storage.local` before
-any write is applied. It edits **structure only** — never row data.
+See [`DEVELOPMENT.md`](./DEVELOPMENT.md).
 
 ## License
 
