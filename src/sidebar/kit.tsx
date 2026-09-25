@@ -100,9 +100,36 @@ export function ContextFields({ ctx, set, t, tables }: { ctx: Ctx; set: (c: Ctx)
   );
 }
 
-export function NeedKey({ show, t }: { show: boolean; t: Dict }) {
-  if (!show) return null;
-  return <p className="err">{t.needKey}</p>;
+/* ---------- message bar ----------
+   The one place a panel shows messages: directly under its heading, one board
+   row per message, errors first. Each row carries its kind as a word (never
+   colour alone); errors are announced immediately, the rest politely. */
+export type MsgKind = "error" | "warn" | "ok" | "info";
+export interface Msg { kind: MsgKind; text: string; detail?: string }
+const MSG_ORDER: MsgKind[] = ["error", "warn", "ok", "info"];
+
+export function MessageBar({ msgs, t }: { msgs: (Msg | null | false | undefined | "")[]; t: Dict }) {
+  const list = (msgs.filter(Boolean) as Msg[]).sort((a, b) => MSG_ORDER.indexOf(a.kind) - MSG_ORDER.indexOf(b.kind));
+  return (
+    <div className="msgbar" aria-live="polite">
+      {list.map((m, i) => (
+        <div key={i} className={`msg-row is-${m.kind}`} role={m.kind === "error" ? "alert" : undefined}>
+          <span className="msg-kind">{t[`msg_${m.kind}`]}</span>
+          <span className="msg-text">
+            {m.text}
+            {m.detail && <span className="msg-detail">{m.detail}</span>}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** An error (thrown or string) as a translated message-bar row, or null. */
+export function errorMsg(err: unknown, t: Dict): Msg | null {
+  if (!err) return null;
+  const { main, detail } = mapError(err, t);
+  return { kind: "error", text: main, detail };
 }
 
 /* ---------- shared status element ----------
@@ -137,15 +164,4 @@ export function mapError(raw: unknown, t: Dict): { main: string; detail?: string
   if (key) return { main: t[key] };
   if (/^The changeset has \d+ error/.test(msg)) return { main: t.err_build_errors, detail: msg };
   return { main: t.err_generic, detail: msg };
-}
-
-export function ErrorLine({ error, t }: { error: unknown; t: Dict }) {
-  if (!error) return null;
-  const { main, detail } = mapError(error, t);
-  return (
-    <p className="err">
-      {main}
-      {detail && <span className="err-detail"> {detail}</span>}
-    </p>
-  );
 }

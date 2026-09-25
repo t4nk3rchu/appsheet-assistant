@@ -3,7 +3,7 @@
 // live app (and only via an explicit Build now, after backing up the schema).
 import { useState, useRef, useEffect } from "react";
 import type { Dict } from "./i18n";
-import { useCompletion, ResultCard, ContextFields, NeedKey, StatusLine, ErrorLine, mapError } from "./kit";
+import { useCompletion, ResultCard, ContextFields, MessageBar, errorMsg, mapError, type Msg } from "./kit";
 import { Markdown } from "./Markdown";
 import { runGen } from "../lib/claude-gen";
 import { getTables, applyTypes, type Table } from "../lib/appsheet";
@@ -224,12 +224,16 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
   return (
     <>
       <h2 className="tooltitle">{t.tab_build}</h2>
-      {agentMode ? (
-        <StatusLine
-          kind={linkStatus === "connected" ? "ok" : "pending"}
-          text={linkStatus === "connected" ? t.agent_connected : t.agent_waiting}
-        />
-      ) : (
+      <MessageBar t={t} msgs={[
+        errorMsg(err, t),
+        parseErr && { kind: "error", text: t.build_parseErr },
+        !agentMode && !hasKey && { kind: "warn", text: t.needKey },
+        agentMode && (linkStatus === "connected"
+          ? { kind: "ok", text: t.agent_connected }
+          : { kind: "info", text: t.agent_waiting }),
+        staged && { kind: "info", text: t.build_staged },
+      ]} />
+      {!agentMode && (
         <>
           <div className="field">
             <label htmlFor="build-ask">{t.build_ph}</label>
@@ -257,15 +261,11 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
             </button>
           </div>
           <p className="hint">{t.build_hint}</p>
-          <NeedKey show={!hasKey} t={t} />
         </>
       )}
-      <ErrorLine error={err} t={t} />
-      {staged && <p className="banner">{t.build_staged}</p>}
 
       <Board t={t} rows={rows} notSaved={notSaved} />
       {rows.length === 0 && !building && <p className="hint">{t.board_empty}</p>}
-      {parseErr && <p className="err">{t.build_parseErr}</p>}
 
       {!lastBuild && n > 0 && (
         <div className="row">
@@ -332,6 +332,7 @@ export function Expression({ t, lang, hasKey, tables }: TabProps) {
   return (
     <>
       <h2 className="tooltitle">{t.tab_expression}</h2>
+      <MessageBar t={t} msgs={[errorMsg(c.err, t), !hasKey && { kind: "warn", text: t.needKey }]} />
       <div className="seg seg-fill" role="group" aria-label={t.tab_expression}>
         <button className={mode === "write" ? "on" : ""} onClick={() => setMode("write")}>{t.expr_mode_write}</button>
         <button className={mode === "explain" ? "on" : ""} onClick={() => setMode("explain")}>{t.expr_mode_explain}</button>
@@ -379,8 +380,6 @@ export function Expression({ t, lang, hasKey, tables }: TabProps) {
           {c.busy ? t.generating : btnLabel}
         </button>
       </div>
-      <NeedKey show={!hasKey} t={t} />
-      <ErrorLine error={c.err || null} t={t} />
       <ResultCard title={t.result} text={c.out} t={t} />
     </>
   );
@@ -391,12 +390,13 @@ export function SetType({ t, lang, hasKey, tables }: TabProps) {
   const [table, setTable] = useState("");
   const [cols, setCols] = useState("");
   const [applying, setApplying] = useState(false);
-  const [applyMsg, setApplyMsg] = useState("");
+  const [applyResult, setApplyResult] = useState<Msg | null>(null);
+  const [applyErr, setApplyErr] = useState<unknown>(null);
   const c = useCompletion();
   const go = () => { const { system, prompt } = typesPrompt(table, cols, lang); c.run(() => runGen(system, prompt, { needsSchema: false, tables })); };
   function fillFrom(name: string) {
     setTable(name);
-    setApplyMsg("");
+    setApplyResult(null); setApplyErr(null);
     const tb = tables.find((x) => x.name === name);
     // Prefill "name : CurrentType" — this textarea is the editable source of
     // truth for Apply: edit a type here, then Apply writes it to the editor.
@@ -411,12 +411,16 @@ export function SetType({ t, lang, hasKey, tables }: TabProps) {
   async function apply() {
     if (!table || !parsed.length) return;
     setApplying(true);
-    setApplyMsg("");
+    setApplyResult(null); setApplyErr(null);
     try {
       const r = await applyTypes(table, parsed);
-      setApplyMsg(`${r?.applied ?? 0} · skip ${r?.skipped ?? 0} · fail ${r?.failed ?? 0}`);
+      const text = t.types_applyResult
+        .replace("{applied}", String(r?.applied ?? 0))
+        .replace("{skipped}", String(r?.skipped ?? 0))
+        .replace("{failed}", String(r?.failed ?? 0));
+      setApplyResult({ kind: r?.failed ? "warn" : "ok", text });
     } catch (e: any) {
-      setApplyMsg(String(e?.message ?? e));
+      setApplyErr(e);
     } finally {
       setApplying(false);
     }
@@ -425,6 +429,12 @@ export function SetType({ t, lang, hasKey, tables }: TabProps) {
   return (
     <>
       <h2 className="tooltitle">{t.tab_types}</h2>
+      <MessageBar t={t} msgs={[
+        errorMsg(c.err, t),
+        errorMsg(applyErr, t),
+        !hasKey && { kind: "warn", text: t.needKey },
+        applyResult,
+      ]} />
       <div className="field">
         <label htmlFor="types-table">{t.types_table}</label>
         {tables.length ? (
@@ -449,9 +459,6 @@ export function SetType({ t, lang, hasKey, tables }: TabProps) {
         </button>
       </div>
       <p className="hint">{t.types_applyHint}</p>
-      <NeedKey show={!hasKey} t={t} />
-      {applyMsg && <p className="hint">{applyMsg}</p>}
-      <ErrorLine error={c.err || null} t={t} />
       <ResultCard title={t.result} text={c.out} t={t} />
     </>
   );

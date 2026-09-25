@@ -22,6 +22,11 @@ const en: Dict = {
   copied: "Copied",
   result: "Result",
   needKey: "Add your API key in Settings first.",
+  msg_error: "Error",
+  msg_warn: "Action needed",
+  msg_ok: "OK",
+  msg_info: "Info",
+  types_applyResult: "Applied {applied} · skipped {skipped} · failed {failed}",
   clear: "Clear",
 
   ctx: "Context (optional)",
@@ -184,6 +189,11 @@ const vi: Dict = {
   copied: "Đã chép",
   result: "Kết quả",
   needKey: "Nhập API key trong Cài đặt trước đã.",
+  msg_error: "Lỗi",
+  msg_warn: "Cần xử lý",
+  msg_ok: "OK",
+  msg_info: "Thông tin",
+  types_applyResult: "Đã áp dụng {applied} · bỏ qua {skipped} · lỗi {failed}",
   clear: "Xoá",
 
   ctx: "Ngữ cảnh (tuỳ chọn)",
