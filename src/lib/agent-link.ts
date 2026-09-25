@@ -86,11 +86,11 @@ export function connectAgentLink(opts: {
   let ws: WebSocket | null = null;
   let stopped = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
-  let busy = false;
 
   const open = () => {
     if (stopped) return;
     ws = new WebSocket(url);
+    let busy = false;
     ws.onopen = () => {
       ws?.send(JSON.stringify({ type: "hello", addonVersion: opts.version }));
       opts.onStatus("connected");
