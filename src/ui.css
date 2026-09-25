@@ -137,6 +137,9 @@ textarea, input { caret-color: var(--accent); }
   min-height: 28px;
 }
 .seg button.on { background: var(--accent); color: #fff; }
+/* Full-width variant (Expression modes): the options share the row equally. */
+.seg.seg-fill { display: flex; width: 100%; }
+.seg.seg-fill button { flex: 1; }
 .schema-btn {
   flex: none; display: inline-flex; align-items: center; gap: 5px;
   border: 1px solid var(--border-strong); border-radius: var(--radius-sm);

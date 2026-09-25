@@ -332,7 +332,7 @@ export function Expression({ t, lang, hasKey, tables }: TabProps) {
   return (
     <>
       <h2 className="tooltitle">{t.tab_expression}</h2>
-      <div className="seg" role="group" aria-label={t.tab_expression}>
+      <div className="seg seg-fill" role="group" aria-label={t.tab_expression}>
         <button className={mode === "write" ? "on" : ""} onClick={() => setMode("write")}>{t.expr_mode_write}</button>
         <button className={mode === "explain" ? "on" : ""} onClick={() => setMode("explain")}>{t.expr_mode_explain}</button>
         <button className={mode === "fix" ? "on" : ""} onClick={() => setMode("fix")}>{t.expr_mode_fix}</button>

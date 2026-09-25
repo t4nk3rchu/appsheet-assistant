@@ -132,10 +132,9 @@ function SettingsPanel({ s, patch, t, skills, onAddSkills, onRemoveSkill }: {
           </div>
         </>
       )}
-      <label className="row check" style={{ gap: 6 }} htmlFor="set-dark">
-        <input id="set-dark" type="checkbox" checked={s.darkMode} onChange={(e) => patch({ darkMode: e.target.checked })} />
-        {t.set_dark}
-      </label>
+      {/* Dark mode lives in the header toggle only. Coding-agent mode: conventions
+          and skills come from the agent's plugin skill, so they're hidden here. */}
+      {s.provider !== "agent" && (<>
       <div className="field">
         <label htmlFor="set-instructions">{t.set_instructions}</label>
         <textarea id="set-instructions" rows={6} value={s.buildInstructions} placeholder={t.set_instructions_ph}
@@ -170,6 +169,7 @@ function SettingsPanel({ s, patch, t, skills, onAddSkills, onRemoveSkill }: {
           </ul>
         )}
       </div>
+      </>)}
     </>
   );
 }
