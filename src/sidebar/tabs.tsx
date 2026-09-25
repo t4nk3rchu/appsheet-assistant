@@ -6,8 +6,9 @@ import type { Dict } from "./i18n";
 import { useCompletion, ResultCard, ContextFields, NeedKey } from "./kit";
 import { Markdown } from "./Markdown";
 import { runGen } from "../lib/claude-gen";
-import { getTables, applyChangeset, applyTypes, editorReady, type Table } from "../lib/appsheet";
-import { validateChangeset, summarize, type ValidationResult, type FillResult } from "../lib/changeset";
+import { getTables, applyTypes, type Table } from "../lib/appsheet";
+import { summarize } from "../lib/changeset";
+import { checkBox, type LastBuild } from "../lib/build-box";
 import {
   changesetPrompt, formulaPrompt, explainPrompt, fixPrompt, typesPrompt, askPrompt,
   type Ctx, type Lang, type ChatTurn,
@@ -25,6 +26,15 @@ interface TabProps {
   // AskAI — lifted state so history survives tab switches
   chatMsgs?: ChatTurn[];
   setChatMsgs?: (msgs: ChatTurn[]) => void;
+  // Build App — lifted state so the Build now button and the coding agent share it
+  box?: { text: string; setText: (t: string) => void; tables: Table[]; setTables: (t: Table[]) => void };
+  lastBuild?: LastBuild | null;
+  building?: boolean;
+  onBuild?: () => Promise<void>;
+  staged?: boolean;
+  clearStaged?: () => void;
+  agentMode?: boolean;
+  linkStatus?: "connected" | "waiting";
 }
 
 const emptyCtx: Ctx = { table: "", column: "", usedAs: "" };
@@ -33,57 +43,32 @@ const emptyCtx: Ctx = { table: "", column: "", usedAs: "" };
    AI returns a STRICT-JSON changeset → validate against the live tables →
    review N changes → "Dựng ngay" drives the editor (autofill engine) → the
    user clicks Save in the editor. Backup is taken before any write. */
-export function BuildApp({ t, lang, hasKey, tables, instructions, skills, provider }: TabProps) {
+export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, lastBuild, building, onBuild, staged, clearStaged, agentMode, linkStatus }: TabProps) {
   const [ask, setAsk] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [parseErr, setParseErr] = useState("");
-  const [validation, setValidation] = useState<ValidationResult | null>(null);
-  const [applying, setApplying] = useState(false);
-  const [results, setResults] = useState<FillResult[] | null>(null);
-  const [rawJson, setRawJson] = useState(""); // the editable changeset JSON (AI fills, user edits)
-  const [tbls, setTbls] = useState<Table[]>([]); // tables used for validation (fetched at generate)
   const chips = [t.build_chip1, t.build_chip2, t.build_chip3, t.build_chip4];
-
-  // Parse + validate the JSON in the textarea against the live tables. Called
-  // after generate (AI-filled) and on every manual edit so "Dựng ngay (N)" and
-  // the issue list track what's actually in the box.
-  function validateText(text: string, useTbls: Table[]) {
-    setParseErr("");
-    setResults(null);
-    if (!text.trim()) { setValidation(null); return; }
-    let raw = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
-    const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
-    if (a >= 0 && b > a) raw = raw.slice(a, b + 1);
-    let parsed: any;
-    try { parsed = JSON.parse(raw); } catch { setValidation(null); setParseErr(t.build_parseErr); return; }
-    setValidation(validateChangeset(useTbls, parsed?.changes));
-  }
-
-  function reset() { setErr(""); setParseErr(""); setValidation(null); setResults(null); }
+  const text = box!.text;
+  const useTables = box!.tables.length ? box!.tables : tables;
+  const { parseErr, validation } = checkBox(text, useTables);
+  const n = validation?.normalized.length ?? 0;
+  const edit = (v: string) => { box!.setText(v); clearStaged?.(); };
 
   async function generate() {
-    reset();
-    setBusy(true);
+    setErr(""); setBusy(true);
     try {
-      // Fetch tables fresh so the prompt always has the real schema and the
-      // validator can catch bad names — the mount-time list may be empty/stale.
       const live = await getTables().catch(() => [] as Table[]);
       const use = live.length ? live : tables;
-      setTbls(use);
+      box!.setTables(use);
       if (!use.length) { setErr(t.build_editorNotReady); return; }
       const { system, prompt } = changesetPrompt(ask, lang, instructions, skills);
-      // runGen routes by provider/mode; needsSchema so Gemini session mode primes
-      // the schema (once). The reply is raw text — extract the JSON changeset.
       let raw = (await runGen(system, prompt, { needsSchema: true, tables: use })).trim()
         .replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
       const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
       if (a >= 0 && b > a) raw = raw.slice(a, b + 1);
-      // Pretty-print so the textarea is readable, then validate what we filled.
       let pretty = raw;
       try { pretty = JSON.stringify(JSON.parse(raw), null, 2); } catch { /* leave raw for the user to fix */ }
-      setRawJson(pretty);
-      validateText(pretty, use);
+      edit(pretty);
     } catch (e: any) {
       setErr(String(e?.message ?? e));
     } finally {
@@ -91,48 +76,44 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, provid
     }
   }
 
-  async function apply() {
-    const changes = validation?.normalized ?? [];
-    if (!changes.length) return;
-    setApplying(true);
+  async function build() {
     setErr("");
-    setResults(null);
-    try {
-      if (!(await editorReady())) { setErr(t.build_editorNotReady); return; }
-      setResults(await applyChangeset(changes, Date.now()));
-    } catch (e: any) {
-      setErr(String(e?.message ?? e));
-    } finally {
-      setApplying(false);
-    }
+    try { await onBuild!(); } catch (e: any) { setErr(String(e?.message ?? e)); }
   }
-
-  const n = validation?.normalized.length ?? 0;
 
   return (
     <>
-      <div className="field">
-        <textarea value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={t.build_ph} rows={3} />
-      </div>
-      <div className="chips">
-        {chips.map((ch) => <button key={ch} className="chip" onClick={() => setAsk(ch)}>{ch}</button>)}
-      </div>
-      <div className="row">
-        <button className="btn btn-primary" disabled={busy || !ask.trim() || !hasKey} onClick={generate}>
-          {busy ? t.generating : t.generate}
-        </button>
-      </div>
-      <p className="hint">{t.build_hint}</p>
-      <NeedKey show={!hasKey} t={t} />
+      {agentMode ? (
+        <p className={`status status-${linkStatus === "connected" ? "in" : "out"}`}>
+          {linkStatus === "connected" ? t.agent_connected : t.agent_waiting}
+        </p>
+      ) : (
+        <>
+          <div className="field">
+            <textarea value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={t.build_ph} rows={3} />
+          </div>
+          <div className="chips">
+            {chips.map((ch) => <button key={ch} className="chip" onClick={() => setAsk(ch)}>{ch}</button>)}
+          </div>
+          <div className="row">
+            <button className="btn btn-primary" disabled={busy || !ask.trim() || !hasKey} onClick={generate}>
+              {busy ? t.generating : t.generate}
+            </button>
+          </div>
+          <p className="hint">{t.build_hint}</p>
+          <NeedKey show={!hasKey} t={t} />
+        </>
+      )}
       {err && <p className="err">{err}</p>}
+      {staged && <p className="banner">{t.build_staged}</p>}
 
       <div className="field">
         <label>{t.build_json}</label>
-        <textarea className="code" value={rawJson} rows={12} placeholder={t.build_json_ph}
-          onChange={(e) => { setRawJson(e.target.value); validateText(e.target.value, tbls.length ? tbls : tables); }} />
-        <span className="hint">{t.build_json_hint}</span>
+        <textarea className="code" value={text} rows={12} placeholder={agentMode ? t.build_agentEmpty : t.build_json_ph}
+          onChange={(e) => edit(e.target.value)} />
+        {!agentMode && <span className="hint">{t.build_json_hint}</span>}
       </div>
-      {parseErr && <p className="err">{parseErr}</p>}
+      {parseErr && <p className="err">{t.build_parseErr}</p>}
 
       {validation && (
         <>
@@ -150,8 +131,8 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, provid
                 <pre>{validation.normalized.map(summarize).join("\n")}</pre>
               </div>
               <div className="row">
-                <button className="btn btn-primary" disabled={applying} onClick={apply}>
-                  {applying ? t.build_applying : `${t.build_apply} (${n})`}
+                <button className="btn btn-primary" disabled={building} onClick={build}>
+                  {building ? t.build_applying : `${t.build_apply} (${n})`}
                 </button>
               </div>
               <p className="hint">{t.build_applyHint}</p>
@@ -160,10 +141,10 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, provid
         </>
       )}
 
-      {results && (
+      {lastBuild && (
         <>
           <ul className="issues">
-            {results.map((r, i) => (
+            {lastBuild.results.map((r, i) => (
               <li key={i} className={`issue ${r.level}`}>{r.label}{r.detail ? " — " + r.detail : ""}</li>
             ))}
           </ul>

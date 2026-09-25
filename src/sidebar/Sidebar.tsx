@@ -5,9 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import browser from "webextension-polyfill";
 import { getSettings, saveSettings, getSkills, saveSkills, type Settings } from "../lib/storage";
 import { parseSkill, parseSkillZip, type Skill } from "../lib/skills";
-import { getTables, getSchema, type Table } from "../lib/appsheet";
+import { getTables, getSchema, applyChangeset, editorReady, type Table } from "../lib/appsheet";
 import { primeApp, isSessionMode } from "../lib/claude-gen";
 import { PROVIDERS } from "../lib/providers";
+import { checkBox, buildRefusal, type LastBuild } from "../lib/build-box";
+import type { FillResult } from "../lib/changeset";
 import { dict } from "./i18n";
 import type { Dict } from "./i18n";
 import { BuildApp, Formula, Explain, Fix, AskAI, SetType, About } from "./tabs";
@@ -182,6 +184,34 @@ export function Sidebar() {
   // Lifted Ask AI chat history (survives tab switches).
   const [chatMsgs, setChatMsgs] = useState<import("../lib/prompts").ChatTurn[]>([]);
 
+  // Build box state lives here so the Build now button and the coding agent share it.
+  const [buildText, setBuildText] = useState("");
+  const [buildTables, setBuildTables] = useState<Table[]>([]);
+  const [lastBuild, setLastBuild] = useState<LastBuild | null>(null);
+  const [building, setBuilding] = useState(false);
+  const [staged, setStaged] = useState(false);
+  const live = useRef({ buildText, buildTables, lastBuild, building });
+  live.current = { buildText, buildTables, lastBuild, building };
+
+  const runBuild = useCallback(async (by: "user" | "agent"): Promise<FillResult[]> => {
+    if (live.current.building) throw new Error("A build is already running.");
+    const text = live.current.buildText;
+    const fresh = await getTables().catch(() => [] as Table[]);
+    const check = checkBox(text, fresh.length ? fresh : live.current.buildTables);
+    const refusal = buildRefusal(text, check);
+    if (refusal) throw new Error(refusal);
+    if (!(await editorReady())) throw new Error("Open the AppSheet editor as the active Firefox tab, then try again.");
+    setBuilding(true);
+    try {
+      const results = await applyChangeset(check.validation!.normalized, Date.now());
+      const appId = (await getSchema().catch(() => null))?.appId ?? null;
+      setLastBuild({ appId, by, at: Date.now(), results });
+      return results;
+    } finally {
+      setBuilding(false);
+    }
+  }, []);
+
   useEffect(() => { getSkills().then(setSkills).catch(() => setSkills([])); }, []);
   const addSkills = (ns: Skill[]) => { setSkills((cur) => { const next = [...cur, ...ns]; saveSkills(next); return next; }); };
   const removeSkill = (i: number) => { setSkills((cur) => { const next = cur.filter((_, k) => k !== i); saveSkills(next); return next; }); };
@@ -316,7 +346,10 @@ export function Sidebar() {
       ) : showChat ? (
         <AskAI t={t} lang={s.lang} hasKey={hasKey} tables={tables} chatMsgs={chatMsgs} setChatMsgs={setChatMsgs} />
       ) : (
-        <main className="body"><Active t={t} lang={s.lang} hasKey={hasKey} tables={tables} instructions={s.buildInstructions} skills={skills} provider={s.provider} /></main>
+        <main className="body"><Active t={t} lang={s.lang} hasKey={hasKey} tables={tables} instructions={s.buildInstructions} skills={skills}
+          box={{ text: buildText, setText: setBuildText, tables: buildTables, setTables: setBuildTables }}
+          lastBuild={lastBuild} building={building} staged={staged} clearStaged={() => setStaged(false)}
+          onBuild={async () => { await runBuild("user"); }} agentMode={false} linkStatus="waiting" /></main>
       )}
 
       <footer className="footer">{t.footer}</footer>

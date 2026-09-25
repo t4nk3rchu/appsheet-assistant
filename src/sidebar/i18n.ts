@@ -64,6 +64,10 @@ const en: Dict = {
   build_chip2: "Group a view by date",
   build_chip3: "Confirm before delete",
   build_chip4: "Fix a broken expression",
+  build_staged: "Staged by your coding agent — review, then Build now.",
+  build_agentEmpty: "Ask your coding agent for a change — it will appear here to review.",
+  agent_connected: "✓ Connected to your coding agent",
+  agent_waiting: "Waiting for your coding agent… (keep this sidebar open)",
 
   formula_desc: "What should the expression do?",
   formula_desc_ph: "e.g. total of paid orders for the current customer",
@@ -188,6 +192,10 @@ const vi: Dict = {
   build_chip2: "Gom view theo ngày",
   build_chip3: "Xác nhận trước khi xoá",
   build_chip4: "Sửa expression bị lỗi",
+  build_staged: "Được coding agent đưa vào — kiểm tra rồi bấm Dựng ngay.",
+  build_agentEmpty: "Nhờ coding agent tạo thay đổi — thay đổi sẽ hiện ở đây để bạn kiểm tra.",
+  agent_connected: "✓ Đã kết nối coding agent",
+  agent_waiting: "Đang chờ coding agent… (giữ sidebar này mở)",
 
   formula_desc: "Expression cần làm gì?",
   formula_desc_ph: "vd: tổng các đơn đã thanh toán của khách hàng hiện tại",
