@@ -59,6 +59,10 @@ export function buildManifest(target: Target) {
       },
     };
     base.background = { scripts: ["src/background/index.ts"] };
+    // Firefox's default MV3 extension-page CSP adds upgrade-insecure-requests,
+    // which rewrites the sidebar's ws://127.0.0.1 (local coding-agent helper) to
+    // wss:// and breaks it. Same policy minus that directive.
+    base.content_security_policy = { extension_pages: "script-src 'self';" };
     base.browser_specific_settings = {
       gecko: {
         // 142.0: floor for data_collection_permissions on both desktop (140+)
