@@ -12,7 +12,8 @@ export interface AppObjects {
 
 export const EMPTY_OBJECTS: AppObjects = { views: [], slices: [], actions: [], formatRules: [], bots: [] };
 
-// Where views live — confirmed on the live editor in the spike (Task 0 step 3).
+// Where views live — NOT yet confirmed on the live editor (spike pending); if
+// appsheet_get_app returns views: [] for an app that has views, fix this path.
 const VIEWS = (t: any) => t?.Presentation?.Views;
 const VIEW_TYPE = "ViewType";
 const VIEW_TABLE = "Table";

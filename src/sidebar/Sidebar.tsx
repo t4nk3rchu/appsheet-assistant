@@ -198,23 +198,27 @@ export function Sidebar() {
   const [builtText, setBuiltText] = useState("");
   const live = useRef({ buildText, buildTables, lastBuild, building });
   live.current = { buildText, buildTables, lastBuild, building };
+  const buildLock = useRef(false);
 
   const runBuild = useCallback(async (by: "user" | "agent"): Promise<FillResult[]> => {
-    if (live.current.building) throw new Error("A build is already running.");
-    const text = live.current.buildText;
-    const fresh = await getTables().catch(() => [] as Table[]);
-    const check = checkBox(text, fresh.length ? fresh : live.current.buildTables);
-    const refusal = buildRefusal(text, check);
-    if (refusal) throw new Error(refusal);
-    if (!(await editorReady())) throw new Error("Open the AppSheet editor as the active Firefox tab, then try again.");
+    if (buildLock.current) throw new Error("A build is already running.");
+    buildLock.current = true;
     setBuilding(true);
     try {
+      const text = live.current.buildText;
+      const fresh = await getTables().catch(() => [] as Table[]);
+      const check = checkBox(text, fresh.length ? fresh : live.current.buildTables);
+      const refusal = buildRefusal(text, check);
+      if (refusal) throw new Error(refusal);
+      if (!(await editorReady())) throw new Error("Open the AppSheet editor as the active Firefox tab, then try again.");
       const results = await applyChangeset(check.validation!.normalized, Date.now());
       const appId = (await getSchema().catch(() => null))?.appId ?? null;
       setLastBuild({ appId, by, at: Date.now(), results });
+      setStaged(false);
       setBuiltText(text);
       return results;
     } finally {
+      buildLock.current = false;
       setBuilding(false);
     }
   }, []);
