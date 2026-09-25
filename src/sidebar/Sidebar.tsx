@@ -190,6 +190,7 @@ export function Sidebar() {
   const [lastBuild, setLastBuild] = useState<LastBuild | null>(null);
   const [building, setBuilding] = useState(false);
   const [staged, setStaged] = useState(false);
+  const [builtText, setBuiltText] = useState("");
   const live = useRef({ buildText, buildTables, lastBuild, building });
   live.current = { buildText, buildTables, lastBuild, building };
 
@@ -206,6 +207,7 @@ export function Sidebar() {
       const results = await applyChangeset(check.validation!.normalized, Date.now());
       const appId = (await getSchema().catch(() => null))?.appId ?? null;
       setLastBuild({ appId, by, at: Date.now(), results });
+      setBuiltText(text);
       return results;
     } finally {
       setBuilding(false);
@@ -348,7 +350,7 @@ export function Sidebar() {
       ) : (
         <main className="body"><Active t={t} lang={s.lang} hasKey={hasKey} tables={tables} instructions={s.buildInstructions} skills={skills}
           box={{ text: buildText, setText: setBuildText, tables: buildTables, setTables: setBuildTables }}
-          lastBuild={lastBuild} building={building} staged={staged} clearStaged={() => setStaged(false)}
+          lastBuild={builtText === buildText ? lastBuild : null} building={building} staged={staged} clearStaged={() => setStaged(false)}
           onBuild={async () => { await runBuild("user"); }} agentMode={false} linkStatus="waiting" /></main>
       )}
 
