@@ -67,11 +67,13 @@ Returns:
   "bots":        [{ "name": "Notify owner" }]
 }
 ```
-`tables` = existing `extractTables` output. The name lists come from
-`currentApp()`'s `cachedViews` / `cachedSlices` / `cachedActions` /
-`cachedFormatRules` / `cachedBots` (seen in a saved app snapshot; exact fields
-confirmed in the spike). A list that can't be read is returned empty, never
-blocks the call.
+`tables` = existing `extractTables` output. The name lists come from the
+always-loaded `currentApp().appTemplate` (the `cached*` lists are empty until the
+user opens those editor pages): slices `AppData.TableSlices[]` (`Name`,
+`SourceTable`), actions `AppData.DataActions[]` (`Name`, `Table`, `ActionType`),
+format rules `Presentation.FormatRules[]` (`Name`, `TableOrSlice`), bots
+`Behavior.AppBots[]` (`Name`). Where views live is found in the spike. A list that
+can't be read is returned empty, never blocks the call.
 
 ### `appsheet_stage_changeset` — `{ appId, changes }`
 - Refuses if `appId` ≠ the active app ("The open app changed — call appsheet_get_app again").
