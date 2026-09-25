@@ -82,9 +82,10 @@ yet (or after restarting Firefox).
 
 ## Use with a coding agent (Claude Code / Antigravity)
 
-The **Coding agent (MCP)** provider lets Claude Code (or, later, Antigravity) read
-your open app and build changes directly, through a small local helper — no API key,
-no tab-driving.
+The **Coding agent (MCP)** provider lets Claude Code or Antigravity read your open
+app and build changes directly, through a small local helper — no API key, no
+tab-driving. In this mode the sidebar shows only **Build** and **About**: formulas,
+explanations, fixes and questions happen in the agent's chat.
 
 **Setup**
 
@@ -95,6 +96,8 @@ no tab-driving.
    /plugin marketplace add t4nk3rchu/appsheet-architect
    /plugin install appsheet-architect@appsheet-architect
    ```
+
+   For Antigravity, see the plugin's README ("Install in Antigravity").
 
 2. In the sidebar, click **⚙** and set **Provider** to **Coding agent (MCP)**.
 3. Keep the sidebar open on the app you want to work on, and start (or keep open) a

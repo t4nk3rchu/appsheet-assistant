@@ -74,11 +74,14 @@ protocol to the sidebar on the other.
   `appsheet_stage_changeset`, `appsheet_build`, `appsheet_get_build_result`) and is
   unit-tested with injected `AgentDeps`, no real socket needed.
 
-**Testing it locally:** run the helper from a local checkout of
-`appsheet-architect` (see that repo's Task 8 Step 6 for the exact commands), point a
-dev build of this extension at it (default port `47813` needs no config), open the
-sidebar on an AppSheet app, switch **Provider** to **Coding agent (MCP)**, and confirm
-the header shows **✓ Connected to your coding agent**.
+**Testing it locally:** in Claude Code, `/plugin marketplace add <local checkout of
+appsheet-architect>` then `/plugin install appsheet-architect@appsheet-architect`, and
+start a session (it starts the helper). Load a dev build of this extension, open the
+sidebar on an AppSheet app, set **Provider → Coding agent (MCP)**, and check the Build
+tab shows **✓ Connected to your coding agent**; then ask the agent to call
+`appsheet_get_app`. After changing the helper, update the installed plugin copy and
+close every agent session so no old helper keeps the port. The helper's own tests:
+`cd mcp && npm test` in that repo.
 
 ## Releasing
 
