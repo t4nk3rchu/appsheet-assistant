@@ -24,6 +24,8 @@ const DEFAULTS: Settings = { provider: "gemini", apiKeys: {}, baseUrls: {}, dark
 const S_KEY = "settings";
 const B_KEY = "backups";
 const SK_KEY = "skills";
+const RP_KEY = "recentPrompts";
+const RECENT_PROMPTS_MAX = 5;
 
 export async function getSettings(): Promise<Settings> {
   const got = (await browser.storage.local.get(S_KEY)) as any;
@@ -52,4 +54,17 @@ export async function getSkills(): Promise<Skill[]> {
 }
 export async function saveSkills(skills: Skill[]): Promise<void> {
   await browser.storage.local.set({ [SK_KEY]: skills });
+}
+
+/** Last few Build App prompts (most recent first), shown as reusable chips. */
+export async function getRecentPrompts(): Promise<string[]> {
+  const got = (await browser.storage.local.get(RP_KEY)) as any;
+  return got[RP_KEY] ?? [];
+}
+export async function addRecentPrompt(text: string): Promise<string[]> {
+  const trimmed = text.trim();
+  const cur = await getRecentPrompts();
+  const next = trimmed ? [trimmed, ...cur.filter((p) => p !== trimmed)].slice(0, RECENT_PROMPTS_MAX) : cur;
+  await browser.storage.local.set({ [RP_KEY]: next });
+  return next;
 }
