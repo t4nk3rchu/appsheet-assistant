@@ -13,16 +13,15 @@ import { connectAgentLink, handleCall, type LinkStatus, type AgentDeps } from ".
 import type { FillResult } from "../lib/changeset";
 import { dict } from "./i18n";
 import type { Dict } from "./i18n";
+import { StatusLine } from "./kit";
 import { visibleTabIds } from "./tab-rules";
-import { BuildApp, Formula, Explain, Fix, AskAI, SetType, About } from "./tabs";
+import { BuildApp, Expression, AskAI, SetType, About } from "./tabs";
 
 const TABS = [
   { id: "build", label: "tab_build", C: BuildApp },
-  { id: "formula", label: "tab_formula", C: Formula },
-  { id: "explain", label: "tab_explain", C: Explain },
-  { id: "fix", label: "tab_fix", C: Fix },
-  { id: "ask", label: "tab_ask", C: AskAI },
+  { id: "expression", label: "tab_expression", C: Expression },
   { id: "types", label: "tab_types", C: SetType },
+  { id: "ask", label: "tab_ask", C: AskAI },
   { id: "contact", label: "tab_contact", C: About },
 ] as const;
 
@@ -56,11 +55,12 @@ function GeminiAuthFields({ s, patch, t }: { s: Settings; patch: (p: Partial<Set
   };
   const statusText = status === "in" ? t.set_status_in : status === "out" ? t.set_status_out
     : status === "checking" ? t.set_status_checking : t.set_status_unknown;
+  const statusKind = status === "in" ? "ok" : status === "out" ? "err" : status === "checking" ? "pending" : "idle";
   return (
     <>
       <div className="field">
-        <label>{t.set_geminiMode}</label>
-        <select value={s.geminiAuthMode} onChange={(e) => patch({ geminiAuthMode: e.target.value as any })}>
+        <label htmlFor="set-geminiMode">{t.set_geminiMode}</label>
+        <select id="set-geminiMode" value={s.geminiAuthMode} onChange={(e) => patch({ geminiAuthMode: e.target.value as any })}>
           <option value="session">{t.set_geminiMode_session}</option>
           <option value="api">{t.set_geminiMode_api}</option>
         </select>
@@ -68,8 +68,8 @@ function GeminiAuthFields({ s, patch, t }: { s: Settings; patch: (p: Partial<Set
       {s.geminiAuthMode === "session" ? (
         <>
           <div className="field">
-            <label>{t.set_gemUrl}</label>
-            <input type="text" value={s.geminiGemUrl} placeholder="https://gemini.google.com/gem/…"
+            <label htmlFor="set-gemUrl">{t.set_gemUrl}</label>
+            <input id="set-gemUrl" type="text" value={s.geminiGemUrl} placeholder="https://gemini.google.com/gem/…"
               onChange={(e) => patch({ geminiGemUrl: e.target.value })} />
             <span className="hint">{t.set_gemUrl_hint}</span>
           </div>
@@ -77,20 +77,20 @@ function GeminiAuthFields({ s, patch, t }: { s: Settings; patch: (p: Partial<Set
             <div className="row" style={{ gap: 6, alignItems: "center" }}>
               <button className="btn" onClick={signin}>{t.set_geminiSignin_btn}</button>
               <button className="btn" onClick={check} disabled={status === "checking"}>{t.set_status_check}</button>
-              <span className={`status status-${status}`}>{statusText}</span>
+              <StatusLine kind={statusKind} text={statusText} />
             </div>
           </div>
         </>
       ) : (
         <>
           <div className="field">
-            <label>{t.set_apiKey}</label>
-            <input type="password" value={s.apiKeys.gemini ?? ""}
+            <label htmlFor="set-apiKey-gemini">{t.set_apiKey}</label>
+            <input id="set-apiKey-gemini" type="password" value={s.apiKeys.gemini ?? ""}
               onChange={(e) => patch({ apiKeys: { ...s.apiKeys, gemini: e.target.value } })} />
           </div>
           <div className="field">
-            <label>{t.set_baseUrl}</label>
-            <input type="text" value={s.baseUrls.gemini ?? ""}
+            <label htmlFor="set-baseUrl-gemini">{t.set_baseUrl}</label>
+            <input id="set-baseUrl-gemini" type="text" value={s.baseUrls.gemini ?? ""}
               onChange={(e) => patch({ baseUrls: { ...s.baseUrls, gemini: e.target.value } })} />
           </div>
         </>
@@ -107,8 +107,8 @@ function SettingsPanel({ s, patch, t, skills, onAddSkills, onRemoveSkill }: {
     <>
       <h2 className="tooltitle">{t.settings}</h2>
       <div className="field">
-        <label>{t.set_provider}</label>
-        <select value={s.provider} onChange={(e) => patch({ provider: e.target.value as any })}>
+        <label htmlFor="set-provider">{t.set_provider}</label>
+        <select id="set-provider" value={s.provider} onChange={(e) => patch({ provider: e.target.value as any })}>
           {Object.values(PROVIDERS).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           <option value="claude">Claude (API)</option>
           <option value="agent">{t.set_provider_agent}</option>
@@ -121,31 +121,31 @@ function SettingsPanel({ s, patch, t, skills, onAddSkills, onRemoveSkill }: {
       ) : (
         <>
           <div className="field">
-            <label>{t.set_apiKey}</label>
-            <input type="password" value={s.apiKeys[s.provider] ?? ""}
+            <label htmlFor="set-apiKey">{t.set_apiKey}</label>
+            <input id="set-apiKey" type="password" value={s.apiKeys[s.provider] ?? ""}
               onChange={(e) => patch({ apiKeys: { ...s.apiKeys, [s.provider]: e.target.value } })} />
           </div>
           <div className="field">
-            <label>{t.set_baseUrl}</label>
-            <input type="text" value={s.baseUrls[s.provider] ?? ""}
+            <label htmlFor="set-baseUrl">{t.set_baseUrl}</label>
+            <input id="set-baseUrl" type="text" value={s.baseUrls[s.provider] ?? ""}
               onChange={(e) => patch({ baseUrls: { ...s.baseUrls, [s.provider]: e.target.value } })} />
           </div>
         </>
       )}
-      <label className="row" style={{ gap: 6 }}>
-        <input type="checkbox" checked={s.darkMode} onChange={(e) => patch({ darkMode: e.target.checked })} />
+      <label className="row check" style={{ gap: 6 }} htmlFor="set-dark">
+        <input id="set-dark" type="checkbox" checked={s.darkMode} onChange={(e) => patch({ darkMode: e.target.checked })} />
         {t.set_dark}
       </label>
       <div className="field">
-        <label>{t.set_instructions}</label>
-        <textarea rows={6} value={s.buildInstructions} placeholder={t.set_instructions_ph}
+        <label htmlFor="set-instructions">{t.set_instructions}</label>
+        <textarea id="set-instructions" rows={6} value={s.buildInstructions} placeholder={t.set_instructions_ph}
           onChange={(e) => patch({ buildInstructions: e.target.value })} />
         <span className="hint">{t.set_instructions_hint}</span>
       </div>
       <div className="field">
-        <label>{t.set_skills}</label>
+        <label htmlFor="set-skills">{t.set_skills}</label>
         <span className="hint">{t.set_skills_hint}</span>
-        <input type="file" accept=".skill,.md,.markdown,.txt,.zip" multiple
+        <input id="set-skills" type="file" accept=".skill,.md,.markdown,.txt,.zip" multiple
           onChange={async (e) => {
             const files = Array.from(e.target.files || []);
             const parsed = await Promise.all(
@@ -164,7 +164,7 @@ function SettingsPanel({ s, patch, t, skills, onAddSkills, onRemoveSkill }: {
                   <strong>{sk.name}</strong>
                   <div className="hint">{sk.description || t.set_skills_nodesc}</div>
                 </div>
-                <button className="iconbtn" title={t.set_skills_remove} onClick={() => onRemoveSkill(i)}>✕</button>
+                <button className="iconbtn" aria-label={`${t.set_skills_remove}: ${sk.name}`} title={t.set_skills_remove} onClick={() => onRemoveSkill(i)}>✕</button>
               </li>
             ))}
           </ul>
@@ -330,6 +330,9 @@ export function Sidebar() {
   const Active = TABS.find((x) => x.id === activeId)!.C;
   const showChat = activeId === "ask" && !settingsOpen;
 
+  const schemaKind = schemaState === "ok" ? "ok" : schemaState === "err" ? "err" : schemaState === "checking" ? "pending" : "idle";
+  const schemaText = schemaState === "ok" ? t.hdr_linked : schemaState === "checking" ? t.set_status_checking : t.hdr_not_linked;
+
   return (
     <div className="app">
       <header className="hdr">
@@ -341,34 +344,35 @@ export function Sidebar() {
         </div>
         {isSession && (
           <button
-            className={`schema-btn schema-${schemaState}`}
+            className="schema-btn"
             title={schemaState === "err" ? schemaErr : t.hdr_schema_title}
             disabled={schemaState === "checking"}
             onClick={checkSchema}
           >
-            {schemaState === "checking" ? "…" : t.hdr_schema}
+            {t.hdr_schema} · <StatusLine kind={schemaKind} text={schemaText} />
           </button>
         )}
-        <button className="iconbtn" title={t.theme} onClick={() => patch({ darkMode: !s.darkMode })}>
-          {s.darkMode ? "☀" : "☾"}
+        <button className="iconbtn" aria-label={t.theme} title={t.theme} onClick={() => patch({ darkMode: !s.darkMode })}>
+          <span aria-hidden="true">{s.darkMode ? "☀" : "☾"}</span>
         </button>
-        <button className="iconbtn" title={t.settings} aria-pressed={settingsOpen}
-          onClick={() => setSettingsOpen((o) => !o)}>⚙</button>
+        <button className="iconbtn" aria-label={t.settings} title={t.settings} aria-pressed={settingsOpen}
+          onClick={() => setSettingsOpen((o) => !o)}><span aria-hidden="true">⚙</span></button>
       </header>
 
       {isSession && schemaState === "err" ? (
         <div className="app-strip err">{schemaErr}</div>
       ) : isSession && appName && (
         <div className="app-strip" title={appId ?? ""}>
-          {schemaState === "ok" ? "✓ " : ""}{appName}
+          {appName}
         </div>
       )}
 
-      <nav className="tabs">
+      <nav className="tabs" aria-label={t.settings}>
         {TABS.filter((x) => visibleTabIds(s.provider).includes(x.id)).map((tab) => (
           <button
             key={tab.id}
             className={`tab ${!settingsOpen && activeId === tab.id ? "active" : ""}`}
+            aria-current={!settingsOpen && activeId === tab.id ? "page" : undefined}
             onClick={() => { setSettingsOpen(false); setActive(tab.id); refreshTables(); }}
           >
             {t[tab.label]}

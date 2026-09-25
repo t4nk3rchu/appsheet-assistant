@@ -1,14 +1,15 @@
-// src/sidebar/tabs.tsx — the seven tool panels. Each builds a prompt and runs
-// it through the shared completion flow; only Build App touches the live app
-// (and only via an explicit Apply, after backing up the schema).
+// src/sidebar/tabs.tsx — the five tool panels. Each builds a prompt and runs
+// it through the shared completion flow; only Build (the board) touches the
+// live app (and only via an explicit Build now, after backing up the schema).
 import { useState, useRef, useEffect } from "react";
 import type { Dict } from "./i18n";
-import { useCompletion, ResultCard, ContextFields, NeedKey } from "./kit";
+import { useCompletion, ResultCard, ContextFields, NeedKey, StatusLine, ErrorLine, mapError } from "./kit";
 import { Markdown } from "./Markdown";
 import { runGen } from "../lib/claude-gen";
 import { getTables, applyTypes, type Table } from "../lib/appsheet";
-import { summarize } from "../lib/changeset";
+import { summarize, type FillResult, type Issue } from "../lib/changeset";
 import { checkBox, type LastBuild } from "../lib/build-box";
+import { getRecentPrompts, addRecentPrompt } from "../lib/storage";
 import {
   changesetPrompt, formulaPrompt, explainPrompt, fixPrompt, typesPrompt, askPrompt,
   type Ctx, type Lang, type ChatTurn,
@@ -26,7 +27,7 @@ interface TabProps {
   // AskAI — lifted state so history survives tab switches
   chatMsgs?: ChatTurn[];
   setChatMsgs?: (msgs: ChatTurn[]) => void;
-  // Build App — lifted state so the Build now button and the coding agent share it
+  // Build board — lifted state so the Build now button and the coding agent share it
   box?: { text: string; setText: (t: string) => void; tables: Table[]; setTables: (t: Table[]) => void };
   lastBuild?: LastBuild | null;
   building?: boolean;
@@ -39,28 +40,128 @@ interface TabProps {
 
 const emptyCtx: Ctx = { table: "", column: "", usedAs: "" };
 
-/* ---------- Build App ----------
-   AI returns a STRICT-JSON changeset → validate against the live tables →
-   review N changes → "Dựng ngay" drives the editor (autofill engine) → the
-   user clicks Save in the editor. Backup is taken before any write. */
+/* ---------- board helpers ---------- */
+
+// Tolerant JSON read of the raw `changes` array — independent of validation so
+// the board can show a row (and a reason) for entries validation drops.
+function parseRawChanges(text: string): any[] {
+  if (!text.trim()) return [];
+  let raw = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
+  const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
+  if (a >= 0 && b > a) raw = raw.slice(a, b + 1);
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed?.changes) ? parsed.changes : [];
+  } catch {
+    return [];
+  }
+}
+
+function whereOf(ch: any): string {
+  return ch?.table || ch?.view || ch?.slice || ch?.action || ch?.rule || "—";
+}
+
+function safeSummarize(ch: any): string {
+  try {
+    return summarize(ch);
+  } catch {
+    return `${ch?.op ?? "?"} ${ch?.name ?? ch?.table ?? ""}`.trim();
+  }
+}
+
+// Per-character flip: a full status-text change gives every character a new
+// React key, so the CSS mount animation (see .flap-char in ui.css) replays —
+// no JS timers. prefers-reduced-motion turns the animation off in CSS.
+function FlapWord({ text, className = "" }: { text: string; className?: string }) {
+  return (
+    <span className={`flap-word ${className}`} role="text" aria-label={text}>
+      {[...text].map((ch, i) => (
+        <span key={`${text}-${i}`} className="flap-char" aria-hidden="true">{ch === " " ? " " : ch}</span>
+      ))}
+    </span>
+  );
+}
+
+interface BoardRow { key: string; n: number; change: string; where: string; status: string; kind: "queued" | "problem" | "ok" | "warn" | "err" }
+
+function Board({ t, rows, notSaved }: { t: Dict; rows: BoardRow[]; notSaved: boolean }) {
+  if (!rows.length) {
+    return (
+      <table className="board board-ghost" aria-label={t.tab_build}>
+        <thead>
+          <tr>
+            <th scope="col">{t.board_col_num}</th>
+            <th scope="col">{t.board_col_change}</th>
+            <th scope="col">{t.board_col_where}</th>
+            <th scope="col">{t.board_col_status}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {[0, 1, 2].map((i) => (
+            <tr key={i} className="board-row-ghost">
+              <td>{i + 1}</td><td /><td /><td />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
+  return (
+    <table className="board" aria-label={t.tab_build}>
+      <thead>
+        <tr>
+          <th scope="col">{t.board_col_num}</th>
+          <th scope="col">{t.board_col_change}</th>
+          <th scope="col" className="board-col-where">{t.board_col_where}</th>
+          <th scope="col">{t.board_col_status}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.key} className={`board-row board-row-${r.kind}`}>
+            <td>{r.n}</td>
+            <td className="board-change" title={r.change}>{r.change}</td>
+            <td className="board-col-where" title={r.where}>{r.where}</td>
+            <td><FlapWord text={r.status} className={`is-${r.kind}`} /></td>
+          </tr>
+        ))}
+      </tbody>
+      {notSaved && (
+        <tfoot>
+          <tr>
+            <td colSpan={4} className="board-notsaved">{t.build_saveReminder}</td>
+          </tr>
+        </tfoot>
+      )}
+    </table>
+  );
+}
+
+/* ---------- Build ----------
+   AI returns a STRICT-JSON changeset → validate against the live tables → the
+   board fills with the plan → "Build now" drives the editor (autofill engine)
+   → the user clicks Save in the editor. Backup is taken before any write. */
 export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, lastBuild, building, onBuild, staged, clearStaged, agentMode, linkStatus }: TabProps) {
   const [ask, setAsk] = useState("");
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState<unknown>(null);
+  const [showJson, setShowJson] = useState(false);
+  const [recent, setRecent] = useState<string[]>([]);
   const chips = [t.build_chip1, t.build_chip2, t.build_chip3, t.build_chip4];
   const text = box!.text;
   const useTables = box!.tables.length ? box!.tables : tables;
   const { parseErr, validation } = checkBox(text, useTables);
-  const n = validation?.normalized.length ?? 0;
   const edit = (v: string) => { box!.setText(v); clearStaged?.(); };
 
+  useEffect(() => { getRecentPrompts().then(setRecent).catch(() => {}); }, []);
+
   async function generate() {
-    setErr(""); setBusy(true);
+    setErr(null); setBusy(true);
     try {
       const live = await getTables().catch(() => [] as Table[]);
       const use = live.length ? live : tables;
       box!.setTables(use);
-      if (!use.length) { setErr(t.build_editorNotReady); return; }
+      if (!use.length) { setErr(new Error("Open the AppSheet editor tab first — it isn't ready.")); return; }
       const { system, prompt } = changesetPrompt(ask, lang, instructions, skills);
       let raw = (await runGen(system, prompt, { needsSchema: true, tables: use })).trim()
         .replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
@@ -69,29 +170,84 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
       let pretty = raw;
       try { pretty = JSON.stringify(JSON.parse(raw), null, 2); } catch { /* leave raw for the user to fix */ }
       edit(pretty);
+      setRecent(await addRecentPrompt(ask));
     } catch (e: any) {
-      setErr(String(e?.message ?? e));
+      setErr(e);
     } finally {
       setBusy(false);
     }
   }
 
   async function build() {
-    setErr("");
-    try { await onBuild!(); } catch (e: any) { setErr(String(e?.message ?? e)); }
+    setErr(null);
+    try { await onBuild!(); } catch (e: any) { setErr(e); }
   }
+
+  // ---- board rows ----
+  const rawChanges = parseRawChanges(text);
+  const issuesByIndex = new Map<number, Issue[]>();
+  (validation?.issues ?? []).forEach((iss) => {
+    if (iss.index < 0) return;
+    issuesByIndex.set(iss.index, [...(issuesByIndex.get(iss.index) ?? []), iss]);
+  });
+  let rows: BoardRow[] = [];
+  let notSaved = false;
+  if (lastBuild) {
+    rows = lastBuild.results.map((r: FillResult) => ({
+      key: `r${r.index}`,
+      n: r.index + 1,
+      change: r.label,
+      where: "—",
+      status: r.level === "ok" ? t.board_status_done : r.level === "warn" ? t.board_status_warning : t.board_status_failed,
+      kind: r.level === "ok" ? "ok" : r.level === "warn" ? "warn" : "err",
+    }));
+    notSaved = rows.length > 0;
+  } else if (building) {
+    const n = validation?.normalized.length ?? rawChanges.length;
+    rows = [{ key: "building", n: 1, change: `${t.board_status_building} ${n}`, where: "—", status: t.board_status_building, kind: "queued" }];
+  } else if (rawChanges.length) {
+    rows = rawChanges.map((ch, i) => {
+      const errs = (issuesByIndex.get(i) ?? []).filter((x) => x.level === "error");
+      const problem = errs[0]?.msg;
+      return {
+        key: `c${i}`,
+        n: i + 1,
+        change: safeSummarize(ch),
+        where: whereOf(ch),
+        status: problem ? `${t.board_status_problem}: ${problem}` : t.board_status_queued,
+        kind: problem ? "problem" : "queued",
+      };
+    });
+  }
+  const n = validation?.normalized.length ?? 0;
 
   return (
     <>
+      <h2 className="tooltitle">{t.tab_build}</h2>
       {agentMode ? (
-        <p className={`status status-${linkStatus === "connected" ? "in" : "out"}`}>
-          {linkStatus === "connected" ? t.agent_connected : t.agent_waiting}
-        </p>
+        <StatusLine
+          kind={linkStatus === "connected" ? "ok" : "pending"}
+          text={linkStatus === "connected" ? t.agent_connected : t.agent_waiting}
+        />
       ) : (
         <>
           <div className="field">
-            <textarea value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={t.build_ph} rows={3} />
+            <label htmlFor="build-ask">{t.build_ph}</label>
+            <textarea
+              id="build-ask"
+              value={ask}
+              onChange={(e) => setAsk(e.target.value)}
+              onKeyDown={(e) => { if (e.ctrlKey && e.key === "Enter" && !busy && ask.trim() && hasKey) generate(); }}
+              placeholder={t.build_ph}
+              rows={3}
+            />
+            <span className="hint">{t.build_ctrlHint}</span>
           </div>
+          {recent.length > 0 && (
+            <div className="chips" role="group" aria-label={t.build_recent}>
+              {recent.map((p) => <button key={p} className="chip" onClick={() => setAsk(p)} title={p}>{p}</button>)}
+            </div>
+          )}
           <div className="chips">
             {chips.map((ch) => <button key={ch} className="chip" onClick={() => setAsk(ch)}>{ch}</button>)}
           </div>
@@ -104,142 +260,127 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
           <NeedKey show={!hasKey} t={t} />
         </>
       )}
-      {err && <p className="err">{err}</p>}
+      <ErrorLine error={err} t={t} />
       {staged && <p className="banner">{t.build_staged}</p>}
 
-      <div className="field">
-        <label>{t.build_json}</label>
-        <textarea className="code" value={text} rows={12} placeholder={agentMode ? t.build_agentEmpty : t.build_json_ph}
-          onChange={(e) => edit(e.target.value)} />
-        {!agentMode && <span className="hint">{t.build_json_hint}</span>}
-      </div>
+      <Board t={t} rows={rows} notSaved={notSaved} />
+      {rows.length === 0 && !building && <p className="hint">{t.board_empty}</p>}
       {parseErr && <p className="err">{t.build_parseErr}</p>}
 
-      {validation && (
-        <>
-          {validation.issues.length > 0 && (
-            <ul className="issues">
-              {validation.issues.map((iss, i) => <li key={i} className={`issue ${iss.level}`}>{iss.msg}</li>)}
-            </ul>
-          )}
-          {n === 0 ? (
-            <p className="hint">{t.build_noChanges}</p>
-          ) : (
-            <>
-              <div className="card">
-                <div className="card-head"><span className="dot" /><span className="ttl">{t.build_planTitle} · {n}</span></div>
-                <pre>{validation.normalized.map(summarize).join("\n")}</pre>
-              </div>
-              <div className="row">
-                <button className="btn btn-primary" disabled={building} onClick={build}>
-                  {building ? t.build_applying : `${t.build_apply} (${n})`}
-                </button>
-              </div>
-              <p className="hint">{t.build_applyHint}</p>
-            </>
-          )}
-        </>
+      {!lastBuild && n > 0 && (
+        <div className="row">
+          <button className="btn btn-primary" disabled={building} onClick={build}>
+            {building ? t.build_applying : `${t.build_apply} (${n})`}
+          </button>
+        </div>
       )}
+      {!lastBuild && validation && n === 0 && rawChanges.length === 0 && text.trim() && (
+        <p className="hint">{t.build_noChanges}</p>
+      )}
+      {!lastBuild && n > 0 && <p className="hint">{t.build_applyHint}</p>}
 
-      {lastBuild && (
-        <>
-          <ul className="issues">
-            {lastBuild.results.map((r, i) => (
-              <li key={i} className={`issue ${r.level}`}>{r.label}{r.detail ? " — " + r.detail : ""}</li>
-            ))}
-          </ul>
-          <p className="hint">{t.build_saveReminder}</p>
-        </>
-      )}
+      <div className="field">
+        <button type="button" className="btn btn-ghost" aria-expanded={showJson} onClick={() => setShowJson((v) => !v)}>
+          {showJson ? t.build_json_hide : t.build_json_show}
+        </button>
+        {showJson && (
+          <>
+            <label htmlFor="build-json">{t.build_json}</label>
+            <textarea id="build-json" className="code" value={text} rows={12}
+              placeholder={agentMode ? t.build_agentEmpty : t.build_json_ph}
+              onChange={(e) => edit(e.target.value)} />
+            {!agentMode && <span className="hint">{t.build_json_hint}</span>}
+          </>
+        )}
+      </div>
     </>
   );
 }
 
-/* ---------- Formula ---------- */
-export function Formula({ t, lang, hasKey, tables }: TabProps) {
+/* ---------- Expression (Formula / Explain / Fix as modes) ---------- */
+type ExprMode = "write" | "explain" | "fix";
+
+export function Expression({ t, lang, hasKey, tables }: TabProps) {
+  const [mode, setMode] = useState<ExprMode>("write");
+  // Write
   const [desc, setDesc] = useState("");
   const [cur, setCur] = useState("");
-  const [ctx, setCtx] = useState<Ctx>(emptyCtx);
-  const c = useCompletion();
-  const go = () => { const { system, prompt } = formulaPrompt(desc, cur, ctx, lang); c.run(() => runGen(system, prompt, { needsSchema: true, tables })); };
-  return (
-    <>
-      <div className="field">
-        <label>{t.formula_desc}</label>
-        <textarea value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t.formula_desc_ph} rows={3} />
-      </div>
-      <div className="field">
-        <label>{t.formula_current}</label>
-        <textarea className="code" value={cur} onChange={(e) => setCur(e.target.value)} placeholder={t.formula_current_ph} rows={2} />
-      </div>
-      <ContextFields ctx={ctx} set={setCtx} t={t} tables={tables} />
-      <div className="row">
-        <button className="btn btn-primary" disabled={c.busy || !desc.trim() || !hasKey} onClick={go}>
-          {c.busy ? t.generating : t.formula_btn}
-        </button>
-      </div>
-      <NeedKey show={!hasKey} t={t} />
-      {c.err && <p className="err">{c.err}</p>}
-      <ResultCard title={t.result} text={c.out} t={t} />
-    </>
-  );
-}
-
-/* ---------- Explain ---------- */
-export function Explain({ t, lang, hasKey, tables }: TabProps) {
+  // Explain
   const [expr, setExpr] = useState("");
-  const [ctx, setCtx] = useState<Ctx>(emptyCtx);
-  const c = useCompletion();
-  const go = () => { const { system, prompt } = explainPrompt(expr, ctx, lang); c.run(() => runGen(system, prompt, { needsSchema: true, tables })); };
-  return (
-    <>
-      <div className="field">
-        <label>{t.explain_expr}</label>
-        <textarea className="code" value={expr} onChange={(e) => setExpr(e.target.value)} placeholder={t.explain_ph} rows={4} />
-      </div>
-      <ContextFields ctx={ctx} set={setCtx} t={t} tables={tables} />
-      <div className="row">
-        <button className="btn btn-primary" disabled={c.busy || !expr.trim() || !hasKey} onClick={go}>
-          {c.busy ? t.generating : t.explain_btn}
-        </button>
-      </div>
-      <NeedKey show={!hasKey} t={t} />
-      {c.err && <p className="err">{c.err}</p>}
-      <ResultCard title={t.result} text={c.out} t={t} />
-    </>
-  );
-}
-
-/* ---------- Fix ---------- */
-export function Fix({ t, lang, hasKey, tables }: TabProps) {
-  const [expr, setExpr] = useState("");
-  const [errMsg, setErrMsg] = useState("");
+  // Fix
+  const [fixExpr, setFixExpr] = useState("");
+  const [fixErrMsg, setFixErrMsg] = useState("");
   const [intended, setIntended] = useState("");
   const [ctx, setCtx] = useState<Ctx>(emptyCtx);
   const c = useCompletion();
-  const go = () => { const { system, prompt } = fixPrompt(expr, errMsg, intended, ctx, lang); c.run(() => runGen(system, prompt, { needsSchema: true, tables })); };
+
+  const go = () => {
+    if (mode === "write") {
+      const { system, prompt } = formulaPrompt(desc, cur, ctx, lang);
+      c.run(() => runGen(system, prompt, { needsSchema: true, tables }));
+    } else if (mode === "explain") {
+      const { system, prompt } = explainPrompt(expr, ctx, lang);
+      c.run(() => runGen(system, prompt, { needsSchema: true, tables }));
+    } else {
+      const { system, prompt } = fixPrompt(fixExpr, fixErrMsg, intended, ctx, lang);
+      c.run(() => runGen(system, prompt, { needsSchema: true, tables }));
+    }
+  };
+  const ready = mode === "write" ? !!desc.trim() : mode === "explain" ? !!expr.trim() : !!fixExpr.trim();
+  const btnLabel = mode === "write" ? t.formula_btn : mode === "explain" ? t.explain_btn : t.fix_btn;
+
   return (
     <>
-      <div className="field">
-        <label>{t.fix_expr}</label>
-        <textarea className="code" value={expr} onChange={(e) => setExpr(e.target.value)} rows={3} />
+      <h2 className="tooltitle">{t.tab_expression}</h2>
+      <div className="seg" role="group" aria-label={t.tab_expression}>
+        <button className={mode === "write" ? "on" : ""} onClick={() => setMode("write")}>{t.expr_mode_write}</button>
+        <button className={mode === "explain" ? "on" : ""} onClick={() => setMode("explain")}>{t.expr_mode_explain}</button>
+        <button className={mode === "fix" ? "on" : ""} onClick={() => setMode("fix")}>{t.expr_mode_fix}</button>
       </div>
-      <div className="field">
-        <label>{t.fix_err}</label>
-        <input type="text" value={errMsg} onChange={(e) => setErrMsg(e.target.value)} placeholder={t.fix_err_ph} />
-      </div>
-      <div className="field">
-        <label>{t.fix_intended}</label>
-        <input type="text" value={intended} onChange={(e) => setIntended(e.target.value)} placeholder={t.fix_intended_ph} />
-      </div>
+
+      {mode === "write" && (
+        <>
+          <div className="field">
+            <label htmlFor="expr-desc">{t.formula_desc}</label>
+            <textarea id="expr-desc" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t.formula_desc_ph} rows={3} />
+          </div>
+          <div className="field">
+            <label htmlFor="expr-cur">{t.formula_current}</label>
+            <textarea id="expr-cur" className="code" value={cur} onChange={(e) => setCur(e.target.value)} placeholder={t.formula_current_ph} rows={2} />
+          </div>
+        </>
+      )}
+      {mode === "explain" && (
+        <div className="field">
+          <label htmlFor="expr-explain">{t.explain_expr}</label>
+          <textarea id="expr-explain" className="code" value={expr} onChange={(e) => setExpr(e.target.value)} placeholder={t.explain_ph} rows={4} />
+        </div>
+      )}
+      {mode === "fix" && (
+        <>
+          <div className="field">
+            <label htmlFor="expr-fix">{t.fix_expr}</label>
+            <textarea id="expr-fix" className="code" value={fixExpr} onChange={(e) => setFixExpr(e.target.value)} rows={3} />
+          </div>
+          <div className="field">
+            <label htmlFor="expr-fixerr">{t.fix_err}</label>
+            <input id="expr-fixerr" type="text" value={fixErrMsg} onChange={(e) => setFixErrMsg(e.target.value)} placeholder={t.fix_err_ph} />
+          </div>
+          <div className="field">
+            <label htmlFor="expr-intended">{t.fix_intended}</label>
+            <input id="expr-intended" type="text" value={intended} onChange={(e) => setIntended(e.target.value)} placeholder={t.fix_intended_ph} />
+          </div>
+        </>
+      )}
+
       <ContextFields ctx={ctx} set={setCtx} t={t} tables={tables} />
       <div className="row">
-        <button className="btn btn-primary" disabled={c.busy || !expr.trim() || !hasKey} onClick={go}>
-          {c.busy ? t.generating : t.fix_btn}
+        <button className="btn btn-primary" disabled={c.busy || !ready || !hasKey} onClick={go}>
+          {c.busy ? t.generating : btnLabel}
         </button>
       </div>
       <NeedKey show={!hasKey} t={t} />
-      {c.err && <p className="err">{c.err}</p>}
+      <ErrorLine error={c.err || null} t={t} />
       <ResultCard title={t.result} text={c.out} t={t} />
     </>
   );
@@ -273,7 +414,7 @@ export function SetType({ t, lang, hasKey, tables }: TabProps) {
     setApplyMsg("");
     try {
       const r = await applyTypes(table, parsed);
-      setApplyMsg(`✓ ${r?.applied ?? 0} · skip ${r?.skipped ?? 0} · fail ${r?.failed ?? 0}`);
+      setApplyMsg(`${r?.applied ?? 0} · skip ${r?.skipped ?? 0} · fail ${r?.failed ?? 0}`);
     } catch (e: any) {
       setApplyMsg(String(e?.message ?? e));
     } finally {
@@ -283,20 +424,21 @@ export function SetType({ t, lang, hasKey, tables }: TabProps) {
 
   return (
     <>
+      <h2 className="tooltitle">{t.tab_types}</h2>
       <div className="field">
-        <label>{t.types_table}</label>
+        <label htmlFor="types-table">{t.types_table}</label>
         {tables.length ? (
-          <select value={table} onChange={(e) => fillFrom(e.target.value)}>
+          <select id="types-table" value={table} onChange={(e) => fillFrom(e.target.value)}>
             <option value="">{t.types_fill}</option>
             {tables.map((tb) => <option key={tb.name} value={tb.name}>{tb.name}</option>)}
           </select>
         ) : (
-          <input type="text" value={table} onChange={(e) => setTable(e.target.value)} />
+          <input id="types-table" type="text" value={table} onChange={(e) => setTable(e.target.value)} />
         )}
       </div>
       <div className="field">
-        <label>{t.types_cols}</label>
-        <textarea className="code" value={cols} onChange={(e) => setCols(e.target.value)} placeholder={t.types_cols_ph} rows={6} />
+        <label htmlFor="types-cols">{t.types_cols}</label>
+        <textarea id="types-cols" className="code" value={cols} onChange={(e) => setCols(e.target.value)} placeholder={t.types_cols_ph} rows={6} />
       </div>
       <div className="row">
         <button className="btn btn-primary" disabled={c.busy || !cols.trim() || !hasKey} onClick={go}>
@@ -309,13 +451,13 @@ export function SetType({ t, lang, hasKey, tables }: TabProps) {
       <p className="hint">{t.types_applyHint}</p>
       <NeedKey show={!hasKey} t={t} />
       {applyMsg && <p className="hint">{applyMsg}</p>}
-      {c.err && <p className="err">{c.err}</p>}
+      <ErrorLine error={c.err || null} t={t} />
       <ResultCard title={t.result} text={c.out} t={t} />
     </>
   );
 }
 
-/* ---------- Ask AI (chat) ---------- */
+/* ---------- Ask (chat) ---------- */
 export function AskAI({ t, lang, hasKey, chatMsgs, setChatMsgs }: TabProps) {
   // Fall back to local state when the parent doesn't lift state (e.g. tests/About).
   const [localMsgs, setLocalMsgs] = useState<ChatTurn[]>([]);
@@ -347,7 +489,7 @@ export function AskAI({ t, lang, hasKey, chatMsgs, setChatMsgs }: TabProps) {
       });
       setMsgs([...history, { role: "assistant", text: answer || lastStream }]);
     } catch (e: any) {
-      setMsgs([...history, { role: "assistant", text: String(e?.message ?? e) }]);
+      setMsgs([...history, { role: "assistant", text: mapError(e, t).main }]);
     } finally {
       setBusy(false);
       setStreaming("");
@@ -356,6 +498,7 @@ export function AskAI({ t, lang, hasKey, chatMsgs, setChatMsgs }: TabProps) {
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
+      <h2 className="tooltitle sr-only">{t.tab_ask}</h2>
       <div className="chat">
         {msgs.length === 0 && <div className="empty">{t.ask_empty}</div>}
         {msgs.map((m, i) => m.role === "user"
@@ -365,7 +508,9 @@ export function AskAI({ t, lang, hasKey, chatMsgs, setChatMsgs }: TabProps) {
         <div ref={endRef} />
       </div>
       <div className="chatbar">
+        <label className="sr-only" htmlFor="ask-input">{t.ask_ph}</label>
         <textarea
+          id="ask-input"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
@@ -382,6 +527,7 @@ export function AskAI({ t, lang, hasKey, chatMsgs, setChatMsgs }: TabProps) {
 export function About({ t }: TabProps) {
   return (
     <div className="about">
+      <h2 className="tooltitle">{t.tab_contact}</h2>
       <p>{t.about_lead}</p>
       <p>{t.about_credit}</p>
       <p>
