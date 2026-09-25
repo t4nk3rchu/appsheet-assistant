@@ -21,7 +21,7 @@ interface TabProps {
   tables: Table[];
   instructions?: string; // user's persistent Build App conventions
   skills?: Skill[]; // user-uploaded skills the AI auto-triggers by description
-  provider?: string; // selected provider; "claude" routes generation via claude.ai
+  provider?: string; // selected provider
   // AskAI — lifted state so history survives tab switches
   chatMsgs?: ChatTurn[];
   setChatMsgs?: (msgs: ChatTurn[]) => void;
@@ -73,7 +73,7 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, provid
       setTbls(use);
       if (!use.length) { setErr(t.build_editorNotReady); return; }
       const { system, prompt } = changesetPrompt(ask, lang, instructions, skills);
-      // runGen routes by provider/mode; needsSchema so Claude session mode primes
+      // runGen routes by provider/mode; needsSchema so Gemini session mode primes
       // the schema (once). The reply is raw text — extract the JSON changeset.
       let raw = (await runGen(system, prompt, { needsSchema: true, tables: use })).trim()
         .replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
@@ -119,10 +119,10 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, provid
       </div>
       <div className="row">
         <button className="btn btn-primary" disabled={busy || !ask.trim() || !hasKey} onClick={generate}>
-          {busy ? t.generating : (provider === "claude" ? t.build_askClaude : t.generate)}
+          {busy ? t.generating : t.generate}
         </button>
       </div>
-      <p className="hint">{provider === "claude" ? t.build_claudeHint : t.build_hint}</p>
+      <p className="hint">{t.build_hint}</p>
       <NeedKey show={!hasKey} t={t} />
       {err && <p className="err">{err}</p>}
 

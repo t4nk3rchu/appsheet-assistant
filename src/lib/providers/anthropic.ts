@@ -1,7 +1,6 @@
 import type { AiProvider } from "./types";
 
-// Anthropic Messages API adapter — the "API key" mode of the Claude provider
-// (the other mode drives the claude.ai session; see src/content/claude-driver.ts).
+// Anthropic Messages API adapter — the Claude provider is API-key only.
 // The direct-browser-access header lets the background worker call the API from
 // an extension origin without a CORS preflight rejection.
 export const anthropic: AiProvider = {

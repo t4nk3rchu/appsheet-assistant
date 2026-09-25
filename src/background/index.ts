@@ -4,19 +4,19 @@ import { getProvider, anthropic } from "../lib/providers";
 import type { Table } from "../lib/tables";
 import { buildSessionMessage, decideTurn, hashSchema, hashText, type ClaudeTurnState } from "../lib/claude-msg";
 
-// One managed chat conversation (claude.ai or gemini.google.com). Reset on switch/close.
+// One managed chat conversation (gemini.google.com). Reset on switch/close.
 let sessionTurn: ClaudeTurnState | null = null;
 
 // Per-app session state (in-memory; not persisted across browser restart).
-// Keyed by `${provider}:${appId}` so Claude and Gemini sessions never collide.
+// Keyed by `${provider}:${appId}`.
 const appSessions: Record<string, { tabId?: number; chatUrl?: string }> = {};
 let activeKey: string | null = null;
 
 // A session connector describes one chat site we drive in a tab. The DOM
-// selectors live in the per-site content script (claude-driver / gemini-driver);
-// this is only what the background needs to route tabs and messages.
+// selectors live in the per-site content script (gemini-driver); this is only
+// what the background needs to route tabs and messages.
 interface Connector {
-  provider: "claude" | "gemini";
+  provider: "gemini";
   hostGlob: string; // tabs.query URL match
   driveMsg: string; // message tag the content-script driver listens for
   statusMsg: string; // signed-in probe tag
@@ -26,27 +26,17 @@ interface Connector {
 }
 
 function connectorFor(provider: string, s: Settings): Connector {
-  if (provider === "gemini") {
-    return {
-      provider: "gemini",
-      hostGlob: "https://gemini.google.com/*",
-      driveMsg: "gemini-drive",
-      statusMsg: "gemini-status",
-      newChatUrl: s.geminiGemUrl?.trim() || "https://gemini.google.com/app",
-      // A Gem conversation is /gem/<id>/<convoId>; a plain chat is /app/<convoId>.
-      isConvoUrl: (u) => /\/gem\/[^/]+\/[^/?#]+/.test(u) || /\/app\/[^/?#]+/.test(u),
-      // Signed out (or without access), Gemini redirects a Gem link to plain chat.
-      // Any /gem/ path counts: a share link may resolve to the Gem's own id.
-      mustStayOn: s.geminiGemUrl?.trim() ? "/gem/" : undefined,
-    };
-  }
   return {
-    provider: "claude",
-    hostGlob: "https://claude.ai/*",
-    driveMsg: "claude-drive",
-    statusMsg: "claude-status",
-    newChatUrl: "https://claude.ai/new",
-    isConvoUrl: (u) => u.includes("/chat/"),
+    provider: "gemini",
+    hostGlob: "https://gemini.google.com/*",
+    driveMsg: "gemini-drive",
+    statusMsg: "gemini-status",
+    newChatUrl: s.geminiGemUrl?.trim() || "https://gemini.google.com/app",
+    // A Gem conversation is /gem/<id>/<convoId>; a plain chat is /app/<convoId>.
+    isConvoUrl: (u) => /\/gem\/[^/]+\/[^/?#]+/.test(u) || /\/app\/[^/?#]+/.test(u),
+    // Signed out (or without access), Gemini redirects a Gem link to plain chat.
+    // Any /gem/ path counts: a share link may resolve to the Gem's own id.
+    mustStayOn: s.geminiGemUrl?.trim() ? "/gem/" : undefined,
   };
 }
 
@@ -79,14 +69,9 @@ browser.runtime.onMessage.addListener((message: unknown) => {
 async function runCompletion(system: string, prompt: string): Promise<{ text: string } | { error: string }> {
   try {
     const settings = await getSettings();
-    // "claude" is not a normal API provider: in "session" mode it drives the
-    // claude.ai tab; in "api" mode it uses the Anthropic API with apiKeys.claude.
     if (settings.provider === "claude") {
-      if (settings.claudeAuthMode === "api") {
-        const text = await anthropic.complete({ system, prompt, apiKey: settings.apiKeys.claude ?? "", baseUrl: settings.baseUrls.claude });
-        return { text };
-      }
-      return runSessionComplete(connectorFor("claude", settings), system, prompt);
+      const text = await anthropic.complete({ system, prompt, apiKey: settings.apiKeys.claude ?? "", baseUrl: settings.baseUrls.claude });
+      return { text };
     }
     const provider = getProvider(settings.provider);
     const apiKey = settings.apiKeys[settings.provider] ?? "";
@@ -96,16 +81,6 @@ async function runCompletion(system: string, prompt: string): Promise<{ text: st
   } catch (e: any) {
     return { error: String(e?.message ?? e) };
   }
-}
-
-/** Plain-text completion via a driven tab (fallback path). */
-async function runSessionComplete(conn: Connector, system: string, prompt: string): Promise<{ text: string } | { error: string }> {
-  const tabId = await ensureSessionTab(conn);
-  const text = `${system}\n\n${prompt}`;
-  const res: any = await browser.tabs.sendMessage(tabId, { __hoc: conn.driveMsg, text, expectJson: false });
-  if (res?.needsLogin) return { error: `Log into ${conn.provider === "gemini" ? "gemini.google.com" : "claude.ai"}, then try again.` };
-  if (res?.error) return { error: res.error };
-  return { text: res.text ?? "" };
 }
 
 /** Wait up to 15s for a tab to finish loading. */
@@ -203,9 +178,9 @@ browser.tabs.onRemoved.addListener((tabId) => {
 });
 
 // Session-mode generation for ALL tools. Builds a lean message (each tool's
-// instructions once per conversation, the schema only when it changed, plus a
-// claude.ai skill slash command if configured) and returns the raw reply text
-// (the Build tab extracts JSON from it). Optionally streams deltas via streamId.
+// instructions once per conversation, the schema only when it changed) and
+// returns the raw reply text (the Build tab extracts JSON from it).
+// Optionally streams deltas via streamId.
 browser.runtime.onMessage.addListener((message: unknown) => {
   const msg = message as any;
   if (!msg || msg.__hoc !== "session-generate") return undefined;
@@ -214,7 +189,7 @@ browser.runtime.onMessage.addListener((message: unknown) => {
 
 async function runSessionGenerate(msg: {
   provider: string; system: string; prompt: string; schemaText: string; tables: Table[];
-  needsSchema: boolean; skillSource: "primer" | "account"; skillName: string; streamId?: string;
+  needsSchema: boolean; streamId?: string;
 }): Promise<{ text: string } | { error: string } | { needsLogin: true }> {
   try {
     const settings = await getSettings();
@@ -222,9 +197,7 @@ async function runSessionGenerate(msg: {
     const tabId = await ensureSessionTab(conn);
     const schemaHash = msg.needsSchema ? hashSchema(msg.tables) : (sessionTurn?.schemaHash ?? "noschema");
     const { systemSent, schemaChanged, next } = decideTurn(sessionTurn, schemaHash, tabId, hashText(msg.system));
-    const useSkill = conn.provider === "claude" && msg.skillSource === "account";
     const text = buildSessionMessage({
-      skillName: useSkill ? msg.skillName.trim() : "",
       system: msg.system, systemSent, prompt: msg.prompt, schemaText: msg.schemaText,
       needsSchema: msg.needsSchema, schemaChanged,
     });

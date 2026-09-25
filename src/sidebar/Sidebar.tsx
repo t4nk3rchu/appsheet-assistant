@@ -32,76 +32,6 @@ function useSettings(): [Settings | null, (p: Partial<Settings>) => void] {
   return [s, patch];
 }
 
-// Claude auth: session (claude.ai sign-in + live status) or Anthropic API key.
-function ClaudeAuthFields({ s, patch, t }: { s: Settings; patch: (p: Partial<Settings>) => void; t: Dict }) {
-  const [status, setStatus] = useState<"unknown" | "in" | "out" | "checking">("unknown");
-  const check = useCallback(async () => {
-    setStatus("checking");
-    try {
-      const res: any = await browser.runtime.sendMessage({ __hoc: "session-status", provider: "claude" });
-      setStatus(res?.signedIn ? "in" : "out");
-    } catch {
-      setStatus("unknown");
-    }
-  }, []);
-  useEffect(() => { if (s.claudeAuthMode === "session") check(); }, [s.claudeAuthMode, check]);
-  const signin = async () => {
-    await browser.runtime.sendMessage({ __hoc: "session-signin", provider: "claude" });
-    setTimeout(check, 1500);
-  };
-  const statusText = status === "in" ? t.set_status_in : status === "out" ? t.set_status_out
-    : status === "checking" ? t.set_status_checking : t.set_status_unknown;
-  return (
-    <>
-      <div className="field">
-        <label>{t.set_claudeMode}</label>
-        <select value={s.claudeAuthMode} onChange={(e) => patch({ claudeAuthMode: e.target.value as any })}>
-          <option value="session">{t.set_claudeMode_session}</option>
-          <option value="api">{t.set_claudeMode_api}</option>
-        </select>
-      </div>
-      {s.claudeAuthMode === "session" ? (
-        <>
-          <div className="field">
-            <div className="row" style={{ gap: 6, alignItems: "center" }}>
-              <button className="btn" onClick={signin}>{t.set_signin}</button>
-              <button className="btn" onClick={check} disabled={status === "checking"}>{t.set_status_check}</button>
-              <span className={`status status-${status}`}>{statusText}</span>
-            </div>
-            <span className="hint">{t.set_claudeSignin}</span>
-          </div>
-          <label className="row" style={{ gap: 6 }}>
-            <input type="checkbox"
-              checked={s.claudeSkillSource === "account"}
-              onChange={(e) => patch({ claudeSkillSource: e.target.checked ? "account" : "primer" })} />
-            {t.set_claudeHasSkill}
-          </label>
-          {s.claudeSkillSource === "account" && (
-            <div className="field" style={{ marginTop: 4 }}>
-              <label>{t.set_skillName}</label>
-              <input type="text" value={s.claudeSkillName}
-                onChange={(e) => patch({ claudeSkillName: e.target.value })} />
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          <div className="field">
-            <label>{t.set_apiKey}</label>
-            <input type="password" value={s.apiKeys.claude ?? ""}
-              onChange={(e) => patch({ apiKeys: { ...s.apiKeys, claude: e.target.value } })} />
-          </div>
-          <div className="field">
-            <label>{t.set_baseUrl}</label>
-            <input type="text" value={s.baseUrls.claude ?? ""}
-              onChange={(e) => patch({ baseUrls: { ...s.baseUrls, claude: e.target.value } })} />
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
 // Gemini auth: session (gemini.google.com Gem + live status) or Generative
 // Language API key.
 function GeminiAuthFields({ s, patch, t }: { s: Settings; patch: (p: Partial<Settings>) => void; t: Dict }) {
@@ -176,12 +106,10 @@ function SettingsPanel({ s, patch, t, skills, onAddSkills, onRemoveSkill }: {
         <label>{t.set_provider}</label>
         <select value={s.provider} onChange={(e) => patch({ provider: e.target.value as any })}>
           {Object.values(PROVIDERS).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-          <option value="claude">Claude (claude.ai)</option>
+          <option value="claude">Claude (API)</option>
         </select>
       </div>
-      {s.provider === "claude" ? (
-        <ClaudeAuthFields s={s} patch={patch} t={t} />
-      ) : s.provider === "gemini" ? (
+      {s.provider === "gemini" ? (
         <GeminiAuthFields s={s} patch={patch} t={t} />
       ) : (
         <>
@@ -245,7 +173,7 @@ export function Sidebar() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tables, setTables] = useState<Table[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
-  // Per-app Claude session state.
+  // Per-app Gemini session state.
   const [appId, setAppId] = useState<string | null>(null);
   const [appName, setAppName] = useState<string | null>(null);
   const [schemaState, setSchemaState] = useState<"idle" | "checking" | "ok" | "err">("idle");
@@ -276,7 +204,7 @@ export function Sidebar() {
           .catch(() => setSchemaState("idle"));
       }
     }).catch(() => {});
-  }, [s?.provider, s?.claudeAuthMode, s?.geminiAuthMode]);
+  }, [s?.provider, s?.geminiAuthMode]);
 
   useEffect(() => {
     refreshTables();
@@ -296,7 +224,7 @@ export function Sidebar() {
     };
   }, [refreshTables]);
 
-  // Link this app to Claude: find/create a dedicated conversation, send schema.
+  // Link this app to Gemini: find/create a dedicated conversation, send schema.
   const checkSchema = useCallback(async () => {
     setSchemaState("checking");
     setSchemaErr("");

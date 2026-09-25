@@ -26,4 +26,9 @@ describe("storage settings", () => {
     expect(s.apiKeys.deepseek).toBe("sk-x");
     expect(s.darkMode).toBe(false); // untouched default preserved
   });
+  it("drops the removed claude.ai settings", async () => {
+    const s: any = await getSettings();
+    expect(s.claudeAuthMode).toBeUndefined();
+    expect(s.claudeSkillSource).toBeUndefined();
+  });
 });

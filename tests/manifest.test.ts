@@ -20,6 +20,11 @@ describe("buildManifest", () => {
     expect(m.browser_specific_settings).toBeUndefined();
     expect(m.name).not.toContain("(Firefox)");
   });
+  it("no longer touches claude.ai", () => {
+    const m = buildManifest("firefox") as any;
+    expect(m.host_permissions).not.toContain("https://claude.ai/*");
+    expect(m.content_scripts.flatMap((c: any) => c.matches)).not.toContain("https://claude.ai/*");
+  });
   it("both declare the MAIN-world content script and host permissions for v1 providers", () => {
     for (const t of ["firefox", "chrome"] as const) {
       const m = buildManifest(t) as any;
