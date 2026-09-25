@@ -5,21 +5,19 @@ import type { Lang } from "../lib/prompts";
 export type Dict = Record<string, string>;
 
 const en: Dict = {
-  appName: "AppSheet Assistant",
+  appName: "AppSheet Copilot",
   settings: "Settings",
   theme: "Theme",
   language: "Language",
 
   tab_build: "Build",
-  tab_formula: "Formula",
-  tab_explain: "Explain",
-  tab_fix: "Fix",
-  tab_ask: "Ask AI",
+  tab_expression: "Expression",
   tab_types: "Types",
+  tab_ask: "Ask",
   tab_contact: "About",
 
   generate: "Generate",
-  generating: "Thinking…",
+  generating: "Working…",
   copy: "Copy",
   copied: "Copied",
   result: "Result",
@@ -35,21 +33,20 @@ const en: Dict = {
   ctx_other: "Other",
   types_fill: "Fill from table",
 
+  // ---- Build board ----
   build_ph: "Describe a column, view or action to build…",
-  build_hint: "AI proposes AppSheet config. Review before applying — nothing is saved automatically.",
-  build_check: "Check schema",
-  build_checking: "Checking…",
-  build_noIssues: "No issues found",
+  build_ctrlHint: "Ctrl+Enter to generate",
+  build_hint: "AI proposes AppSheet config. Review the board before building — nothing is saved automatically.",
   build_apply: "Build now",
-  build_applied: "Done",
   build_applying: "Building…",
   build_applyHint: "Drives the editor to apply each change. Nothing is saved until you click Save in the editor.",
-  build_saveReminder: "Review the changes, then click Save in the AppSheet editor to keep them.",
+  build_saveReminder: "NOT SAVED — click Save in AppSheet",
   build_parseErr: "Couldn't read the AI's JSON. Try Generate again.",
-  build_planTitle: "Changes",
   build_noChanges: "The AI returned no applicable changes.",
-  build_json: "Changeset JSON (editable)",
-  build_json_hint: "The AI fills this on Generate. Edit freely — the plan below revalidates as you type.",
+  build_json: "Changeset JSON",
+  build_json_show: "Show JSON",
+  build_json_hide: "Hide JSON",
+  build_json_hint: "The AI fills this on Generate. Edit freely — the board above revalidates as you type.",
   build_json_ph: `{
   "changes": [
     { "op": "set_column", "table": "TABLE", "column": "col", "type": "Number",
@@ -64,11 +61,29 @@ const en: Dict = {
   build_chip2: "Group a view by date",
   build_chip3: "Confirm before delete",
   build_chip4: "Fix a broken expression",
-  build_staged: "Staged by your coding agent — review, then Build now.",
+  build_recent: "Recent requests",
+  build_staged: "Staged by your coding agent — review the board, then Build now.",
   build_agentEmpty: "Ask your coding agent for a change — it will appear here to review.",
-  agent_connected: "✓ Connected to your coding agent",
-  agent_waiting: "Waiting for your coding agent… (keep this sidebar open)",
+  agent_connected: "Connected to your coding agent",
+  agent_waiting: "Waiting for your coding agent — keep this sidebar open",
 
+  // ---- board table ----
+  board_col_num: "#",
+  board_col_change: "Change",
+  board_col_where: "Where",
+  board_col_status: "Status",
+  board_empty: "Describe a change above, then Generate — the board fills in here.",
+  board_status_queued: "Queued",
+  board_status_problem: "Problem",
+  board_status_building: "Building",
+  board_status_done: "Done",
+  board_status_warning: "Warning",
+  board_status_failed: "Failed",
+
+  // ---- Expression tab (Formula / Explain / Fix modes) ----
+  expr_mode_write: "Write",
+  expr_mode_explain: "Explain",
+  expr_mode_fix: "Fix",
   formula_desc: "What should the expression do?",
   formula_desc_ph: "e.g. total of paid orders for the current customer",
   formula_current: "Existing expression (to improve)",
@@ -102,7 +117,7 @@ const en: Dict = {
   set_apiKey: "API key",
   set_baseUrl: "Base URL (optional — e.g. local Ollama)",
   set_status_check: "Refresh",
-  set_status_in: "✓ Signed in",
+  set_status_in: "Signed in",
   set_status_out: "Not signed in",
   set_status_checking: "Checking…",
   set_status_unknown: "Open gemini.google.com to check",
@@ -122,6 +137,8 @@ const en: Dict = {
   set_gemUrl_hint: "Optional. Paste a Gem's link (…/gem/<id>) to chat inside that Gem, or leave empty for plain Gemini. Each app gets its own conversation.",
   hdr_schema: "Link",
   hdr_schema_title: "Link this AppSheet app to your AI chat — creates a dedicated conversation and sends the schema",
+  hdr_linked: "Linked",
+  hdr_not_linked: "Not linked",
   needSchema: "Press Link in the header to connect this AppSheet app to your AI chat first.",
   set_provider_agent: "Coding agent (MCP) — Claude Code / Antigravity",
   set_agent_hint: "Install the appsheet-architect plugin in your coding agent and keep this sidebar open on your app. The agent reads the app, stages changes in Build, and can run Build now (it asks you first). See README → Use with a coding agent.",
@@ -132,20 +149,33 @@ const en: Dict = {
   about_license: "MIT licensed · community maintained",
 
   footer: "Independent project · not affiliated with Google/AppSheet",
+
+  // ---- errors: known failures mapped to translated strings ----
+  err_generic: "Something went wrong.",
+  err_editor_not_open: "Open the AppSheet editor as the active Firefox tab, then try again.",
+  err_build_empty: "The Build box is empty — stage a changeset first.",
+  err_build_invalid_json: "The Build box doesn't hold valid JSON.",
+  err_build_errors: "The changeset has errors — fix them and stage again.",
+  err_build_no_changes: "The changeset has no applicable changes.",
+  err_build_running: "A build is already running.",
+
+  // ---- options page ----
+  opt_title: "Settings live in the sidebar",
+  opt_body: "Open the AppSheet Copilot sidebar to change provider, theme, language and conventions.",
+  opt_open1: "Click the toolbar icon beside the address bar, or",
+  opt_open2: "Press Alt+A while the AppSheet editor tab is active.",
 };
 
 const vi: Dict = {
-  appName: "Trợ lý AppSheet",
+  appName: "AppSheet Copilot",
   settings: "Cài đặt",
   theme: "Giao diện",
   language: "Ngôn ngữ",
 
   tab_build: "Dựng App",
-  tab_formula: "Công thức",
-  tab_explain: "Giải thích",
-  tab_fix: "Sửa lỗi",
-  tab_ask: "Hỏi AI",
+  tab_expression: "Expression",
   tab_types: "Đặt Type",
+  tab_ask: "Hỏi",
   tab_contact: "Giới thiệu",
 
   generate: "Tạo",
@@ -165,21 +195,20 @@ const vi: Dict = {
   ctx_other: "Khác",
   types_fill: "Lấy từ bảng",
 
+  // ---- Build board ----
   build_ph: "Mô tả cột, view hoặc action cần tạo…",
-  build_hint: "AI đề xuất cấu hình AppSheet. Kiểm tra trước khi áp dụng — không có gì được lưu tự động.",
-  build_check: "Kiểm tra schema",
-  build_checking: "Đang kiểm tra…",
-  build_noIssues: "Không phát hiện vấn đề",
+  build_ctrlHint: "Ctrl+Enter để tạo",
+  build_hint: "AI đề xuất cấu hình AppSheet. Kiểm tra bảng trước khi dựng — không có gì được lưu tự động.",
   build_apply: "Dựng ngay",
-  build_applied: "Xong",
   build_applying: "Đang dựng…",
   build_applyHint: "Điều khiển editor áp dụng từng thay đổi. Chưa có gì được lưu cho đến khi bạn bấm Save trong editor.",
-  build_saveReminder: "Kiểm tra các thay đổi rồi bấm Save trong AppSheet editor để lưu lại.",
+  build_saveReminder: "CHƯA LƯU — bấm Save trong AppSheet",
   build_parseErr: "Không đọc được JSON từ AI. Thử bấm Tạo lại.",
-  build_planTitle: "Các thay đổi",
   build_noChanges: "AI không trả về thay đổi nào áp dụng được.",
-  build_json: "JSON changeset (sửa được)",
-  build_json_hint: "AI điền khi bấm Tạo. Bạn sửa thoải mái — phần kế hoạch bên dưới tự kiểm lại khi gõ.",
+  build_json: "JSON changeset",
+  build_json_show: "Hiện JSON",
+  build_json_hide: "Ẩn JSON",
+  build_json_hint: "AI điền khi bấm Tạo. Bạn sửa thoải mái — bảng bên trên tự kiểm lại khi gõ.",
   build_json_ph: `{
   "changes": [
     { "op": "set_column", "table": "TABLE", "column": "col", "type": "Number",
@@ -194,11 +223,29 @@ const vi: Dict = {
   build_chip2: "Gom view theo ngày",
   build_chip3: "Xác nhận trước khi xoá",
   build_chip4: "Sửa expression bị lỗi",
-  build_staged: "Được coding agent đưa vào — kiểm tra rồi bấm Dựng ngay.",
+  build_recent: "Yêu cầu gần đây",
+  build_staged: "Được coding agent đưa vào — kiểm tra bảng rồi bấm Dựng ngay.",
   build_agentEmpty: "Nhờ coding agent tạo thay đổi — thay đổi sẽ hiện ở đây để bạn kiểm tra.",
-  agent_connected: "✓ Đã kết nối coding agent",
-  agent_waiting: "Đang chờ coding agent… (giữ sidebar này mở)",
+  agent_connected: "Đã kết nối coding agent",
+  agent_waiting: "Đang chờ coding agent — giữ sidebar này mở",
 
+  // ---- board table ----
+  board_col_num: "#",
+  board_col_change: "Thay đổi",
+  board_col_where: "Ở đâu",
+  board_col_status: "Trạng thái",
+  board_empty: "Mô tả thay đổi ở trên rồi bấm Tạo — bảng sẽ hiện ở đây.",
+  board_status_queued: "Đang chờ",
+  board_status_problem: "Vấn đề",
+  board_status_building: "Đang dựng",
+  board_status_done: "Xong",
+  board_status_warning: "Cảnh báo",
+  board_status_failed: "Thất bại",
+
+  // ---- Expression tab (Formula / Explain / Fix modes) ----
+  expr_mode_write: "Viết",
+  expr_mode_explain: "Giải thích",
+  expr_mode_fix: "Sửa lỗi",
   formula_desc: "Expression cần làm gì?",
   formula_desc_ph: "vd: tổng các đơn đã thanh toán của khách hàng hiện tại",
   formula_current: "Expression hiện tại (để cải thiện)",
@@ -232,7 +279,7 @@ const vi: Dict = {
   set_apiKey: "API key",
   set_baseUrl: "Base URL (tuỳ chọn — vd: Ollama nội bộ)",
   set_status_check: "Làm mới",
-  set_status_in: "✓ Đã đăng nhập",
+  set_status_in: "Đã đăng nhập",
   set_status_out: "Chưa đăng nhập",
   set_status_checking: "Đang kiểm tra…",
   set_status_unknown: "Mở gemini.google.com để kiểm tra",
@@ -252,6 +299,8 @@ const vi: Dict = {
   set_gemUrl_hint: "Tuỳ chọn. Dán link Gem (…/gem/<id>) để trò chuyện trong Gem đó, hoặc để trống để dùng Gemini thường. Mỗi app có cuộc trò chuyện riêng.",
   hdr_schema: "Link",
   hdr_schema_title: "Kết nối app AppSheet này với AI chat của bạn — tạo cuộc trò chuyện riêng và gửi schema",
+  hdr_linked: "Đã liên kết",
+  hdr_not_linked: "Chưa liên kết",
   needSchema: "Bấm Link trên header để kết nối app AppSheet này với AI chat của bạn trước.",
   set_provider_agent: "Coding agent (MCP) — Claude Code / Antigravity",
   set_agent_hint: "Cài plugin appsheet-architect trong coding agent và giữ sidebar này mở trên app. Agent đọc app, đưa thay đổi vào Dựng App và có thể bấm Dựng ngay (sẽ hỏi bạn trước). Xem README → Use with a coding agent.",
@@ -262,6 +311,21 @@ const vi: Dict = {
   about_license: "Giấy phép MIT · cộng đồng duy trì",
 
   footer: "Dự án độc lập · không liên kết với Google/AppSheet",
+
+  // ---- errors: known failures mapped to translated strings ----
+  err_generic: "Đã có lỗi xảy ra.",
+  err_editor_not_open: "Mở tab AppSheet editor làm tab Firefox đang hoạt động, rồi thử lại.",
+  err_build_empty: "Ô Build đang trống — hãy tạo changeset trước.",
+  err_build_invalid_json: "Ô Build không chứa JSON hợp lệ.",
+  err_build_errors: "Changeset có lỗi — sửa rồi tạo lại.",
+  err_build_no_changes: "Changeset không có thay đổi nào áp dụng được.",
+  err_build_running: "Đang có một lượt dựng khác chạy.",
+
+  // ---- options page ----
+  opt_title: "Cài đặt nằm trong sidebar",
+  opt_body: "Mở sidebar AppSheet Copilot để đổi nhà cung cấp, giao diện, ngôn ngữ và quy ước.",
+  opt_open1: "Bấm biểu tượng trên thanh công cụ cạnh thanh địa chỉ, hoặc",
+  opt_open2: "Bấm Alt+A khi tab AppSheet editor đang hoạt động.",
 };
 
 const TABLES: Record<Lang, Dict> = { en, vi };

@@ -37,6 +37,7 @@ export function CopyBtn({ text, t }: { text: string; t: Dict }) {
   return (
     <button
       className="copybtn"
+      aria-label={done ? t.copied : t.copy}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -57,7 +58,7 @@ export function ResultCard({ title, text, t }: { title: string; text: string; t:
   return (
     <div className="card">
       <div className="card-head">
-        <span className="dot" />
+        <span className="dot" aria-hidden="true" />
         <span className="ttl">{title}</span>
         <CopyBtn text={text} t={t} />
       </div>
@@ -73,22 +74,22 @@ export function ContextFields({ ctx, set, t, tables }: { ctx: Ctx; set: (c: Ctx)
       <summary>{t.ctx} · <span className="hint" style={{ display: "inline" }}>{t.ctx_live}</span></summary>
       <div className="ctxgrid">
         <div className="field">
-          <label>{t.ctx_table}</label>
-          <select value={ctx.table ?? ""} onChange={(e) => set({ ...ctx, table: e.target.value, column: "" })}>
+          <label htmlFor="ctx-table">{t.ctx_table}</label>
+          <select id="ctx-table" value={ctx.table ?? ""} onChange={(e) => set({ ...ctx, table: e.target.value, column: "" })}>
             <option value="">{t.ctx_pick}</option>
             {tables.map((tb) => <option key={tb.name} value={tb.name}>{tb.name}</option>)}
           </select>
         </div>
         <div className="field">
-          <label>{t.ctx_column}</label>
-          <select value={ctx.column ?? ""} disabled={!cols.length} onChange={(e) => set({ ...ctx, column: e.target.value })}>
+          <label htmlFor="ctx-column">{t.ctx_column}</label>
+          <select id="ctx-column" value={ctx.column ?? ""} disabled={!cols.length} onChange={(e) => set({ ...ctx, column: e.target.value })}>
             <option value="">{t.ctx_pick}</option>
             {cols.map((c) => <option key={c.name} value={c.name}>{c.name} · {c.type}</option>)}
           </select>
         </div>
         <div className="field">
-          <label>{t.ctx_usedAs}</label>
-          <select value={ctx.usedAs ?? ""} onChange={(e) => set({ ...ctx, usedAs: e.target.value })}>
+          <label htmlFor="ctx-usedas">{t.ctx_usedAs}</label>
+          <select id="ctx-usedas" value={ctx.usedAs ?? ""} onChange={(e) => set({ ...ctx, usedAs: e.target.value })}>
             <option value="">{t.ctx_pick}</option>
             {USED_AS.map((u) => <option key={u} value={u}>{u}</option>)}
             <option value="Other">{t.ctx_other}</option>
@@ -102,4 +103,49 @@ export function ContextFields({ ctx, set, t, tables }: { ctx: Ctx; set: (c: Ctx)
 export function NeedKey({ show, t }: { show: boolean; t: Dict }) {
   if (!show) return null;
   return <p className="err">{t.needKey}</p>;
+}
+
+/* ---------- shared status element ----------
+   One visual pattern for Link / Gemini sign-in / agent connection: a coloured
+   dot plus a word that always states the condition (never colour alone). */
+export type StatusKind = "ok" | "err" | "pending" | "idle";
+export function StatusLine({ text, kind, title }: { text: string; kind: StatusKind; title?: string }) {
+  return (
+    <span className={`statusline is-${kind}`} title={title}>
+      <span className="statusline-dot" aria-hidden="true" />
+      {text}
+    </span>
+  );
+}
+
+/* ---------- error mapping ----------
+   lib/* throws plain English Error messages (bridge/editor code, not UI-aware).
+   Map the ones we know to translated copy; anything else gets a translated
+   generic line plus the raw detail (smaller, for support/debugging). */
+const KNOWN_ERRORS: Record<string, keyof Dict> = {
+  "Open the AppSheet editor as the active Firefox tab, then try again.": "err_editor_not_open",
+  "The Build box is empty — stage a changeset first.": "err_build_empty",
+  "The Build box doesn't hold valid JSON.": "err_build_invalid_json",
+  "The changeset has no applicable changes.": "err_build_no_changes",
+  "A build is already running.": "err_build_running",
+  "Open the AppSheet editor tab first — it isn't ready.": "build_editorNotReady",
+};
+
+export function mapError(raw: unknown, t: Dict): { main: string; detail?: string } {
+  const msg = String((raw as any)?.message ?? raw ?? "");
+  const key = KNOWN_ERRORS[msg];
+  if (key) return { main: t[key] };
+  if (/^The changeset has \d+ error/.test(msg)) return { main: t.err_build_errors, detail: msg };
+  return { main: t.err_generic, detail: msg };
+}
+
+export function ErrorLine({ error, t }: { error: unknown; t: Dict }) {
+  if (!error) return null;
+  const { main, detail } = mapError(error, t);
+  return (
+    <p className="err">
+      {main}
+      {detail && <span className="err-detail"> {detail}</span>}
+    </p>
+  );
 }
