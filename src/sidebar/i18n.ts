@@ -123,6 +123,8 @@ const en: Dict = {
   hdr_schema: "Link",
   hdr_schema_title: "Link this AppSheet app to your AI chat — creates a dedicated conversation and sends the schema",
   needSchema: "Press Link in the header to connect this AppSheet app to your AI chat first.",
+  set_provider_agent: "Coding agent (MCP) — Claude Code / Antigravity",
+  set_agent_hint: "Install the appsheet-architect plugin in your coding agent and keep this sidebar open on your app. The agent reads the app, stages changes in Build, and can run Build now (it asks you first). See README → Use with a coding agent.",
 
   about_lead: "An open-source assistant for the AppSheet editor.",
   about_credit: "Reverse-engineered as a Firefox/Chrome port of “Assistant for AppSheet” by Hoadata.",
@@ -251,6 +253,8 @@ const vi: Dict = {
   hdr_schema: "Link",
   hdr_schema_title: "Kết nối app AppSheet này với AI chat của bạn — tạo cuộc trò chuyện riêng và gửi schema",
   needSchema: "Bấm Link trên header để kết nối app AppSheet này với AI chat của bạn trước.",
+  set_provider_agent: "Coding agent (MCP) — Claude Code / Antigravity",
+  set_agent_hint: "Cài plugin appsheet-architect trong coding agent và giữ sidebar này mở trên app. Agent đọc app, đưa thay đổi vào Dựng App và có thể bấm Dựng ngay (sẽ hỏi bạn trước). Xem README → Use with a coding agent.",
 
   about_lead: "Trợ lý mã nguồn mở cho trình chỉnh sửa AppSheet.",
   about_credit: "Được dịch ngược thành bản port Firefox/Chrome của “Assistant for AppSheet” bởi Hoadata.",

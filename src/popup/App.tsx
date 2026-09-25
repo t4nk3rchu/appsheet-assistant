@@ -16,16 +16,23 @@ export function App() {
         <select value={s.provider} onChange={(e) => patch({ provider: e.target.value as any })}>
           {Object.values(PROVIDERS).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           <option value="claude">Claude (API)</option>
+          <option value="agent">Coding agent (MCP)</option>
         </select>
       </label>
-      <label>API key{" "}
-        <input type="password" value={s.apiKeys[s.provider] ?? ""}
-          onChange={(e) => patch({ apiKeys: { ...s.apiKeys, [s.provider]: e.target.value } })} />
-      </label>
-      <label>Base URL (optional - e.g. local Ollama){" "}
-        <input value={s.baseUrls[s.provider] ?? ""}
-          onChange={(e) => patch({ baseUrls: { ...s.baseUrls, [s.provider]: e.target.value } })} />
-      </label>
+      {s.provider === "agent" ? (
+        <p style={{ fontSize: 12, opacity: 0.7 }}>Set up in the sidebar: keep it open on your app while your coding agent works.</p>
+      ) : (
+        <>
+          <label>API key{" "}
+            <input type="password" value={s.apiKeys[s.provider] ?? ""}
+              onChange={(e) => patch({ apiKeys: { ...s.apiKeys, [s.provider]: e.target.value } })} />
+          </label>
+          <label>Base URL (optional - e.g. local Ollama){" "}
+            <input value={s.baseUrls[s.provider] ?? ""}
+              onChange={(e) => patch({ baseUrls: { ...s.baseUrls, [s.provider]: e.target.value } })} />
+          </label>
+        </>
+      )}
       <label>
         <input type="checkbox" checked={s.darkMode}
           onChange={(e) => patch({ darkMode: e.target.checked })} /> Dark mode

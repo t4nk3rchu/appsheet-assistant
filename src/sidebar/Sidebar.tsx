@@ -5,13 +5,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import browser from "webextension-polyfill";
 import { getSettings, saveSettings, getSkills, saveSkills, type Settings } from "../lib/storage";
 import { parseSkill, parseSkillZip, type Skill } from "../lib/skills";
-import { getTables, getSchema, applyChangeset, editorReady, type Table } from "../lib/appsheet";
+import { getTables, getSchema, applyChangeset, editorReady, getAppObjects, type Table } from "../lib/appsheet";
 import { primeApp, isSessionMode } from "../lib/claude-gen";
 import { PROVIDERS } from "../lib/providers";
 import { checkBox, buildRefusal, type LastBuild } from "../lib/build-box";
+import { connectAgentLink, handleCall, type LinkStatus, type AgentDeps } from "../lib/agent-link";
 import type { FillResult } from "../lib/changeset";
 import { dict } from "./i18n";
 import type { Dict } from "./i18n";
+import { visibleTabIds } from "./tab-rules";
 import { BuildApp, Formula, Explain, Fix, AskAI, SetType, About } from "./tabs";
 
 const TABS = [
@@ -109,9 +111,12 @@ function SettingsPanel({ s, patch, t, skills, onAddSkills, onRemoveSkill }: {
         <select value={s.provider} onChange={(e) => patch({ provider: e.target.value as any })}>
           {Object.values(PROVIDERS).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           <option value="claude">Claude (API)</option>
+          <option value="agent">{t.set_provider_agent}</option>
         </select>
       </div>
-      {s.provider === "gemini" ? (
+      {s.provider === "agent" ? (
+        <p className="hint">{t.set_agent_hint}</p>
+      ) : s.provider === "gemini" ? (
         <GeminiAuthFields s={s} patch={patch} t={t} />
       ) : (
         <>
@@ -214,6 +219,29 @@ export function Sidebar() {
     }
   }, []);
 
+  const [linkStatus, setLinkStatus] = useState<LinkStatus>("waiting");
+  const agent = s?.provider === "agent";
+  useEffect(() => {
+    if (!agent) return;
+    const deps: AgentDeps = {
+      getApp: () => getSchema().then(({ appId, appName }) => ({ appId, appName })),
+      getTables,
+      getAppObjects,
+      stage: (text, tbls) => {
+        setBuildText(text); setBuildTables(tbls); setStaged(true);
+        setSettingsOpen(false); setActive("build");
+        return checkBox(text, tbls);
+      },
+      runBuild: () => runBuild("agent"),
+      lastBuild: () => live.current.lastBuild,
+    };
+    return connectAgentLink({
+      version: browser.runtime.getManifest().version,
+      onStatus: setLinkStatus,
+      onCall: (tool, args) => handleCall(tool, args, deps),
+    });
+  }, [agent, runBuild]);
+
   useEffect(() => { getSkills().then(setSkills).catch(() => setSkills([])); }, []);
   const addSkills = (ns: Skill[]) => { setSkills((cur) => { const next = [...cur, ...ns]; saveSkills(next); return next; }); };
   const removeSkill = (i: number) => { setSkills((cur) => { const next = cur.filter((_, k) => k !== i); saveSkills(next); return next; }); };
@@ -293,9 +321,10 @@ export function Sidebar() {
   // Sign-in modes need no key — what's missing there is Link, so the tabs'
   // "needKey" notice says that instead.
   const t = isSession ? { ...dict(s.lang), needKey: dict(s.lang).needSchema } : dict(s.lang);
-  const hasKey = isSession ? schemaState === "ok" : !!s.apiKeys[s.provider]?.trim();
-  const Active = TABS.find((x) => x.id === active)!.C;
-  const showChat = active === "ask" && !settingsOpen;
+  const activeId = visibleTabIds(s.provider).includes(active) ? active : "build";
+  const hasKey = agent ? true : isSession ? schemaState === "ok" : !!s.apiKeys[s.provider]?.trim();
+  const Active = TABS.find((x) => x.id === activeId)!.C;
+  const showChat = activeId === "ask" && !settingsOpen;
 
   return (
     <div className="app">
@@ -332,10 +361,10 @@ export function Sidebar() {
       )}
 
       <nav className="tabs">
-        {TABS.map((tab) => (
+        {TABS.filter((x) => visibleTabIds(s.provider).includes(x.id)).map((tab) => (
           <button
             key={tab.id}
-            className={`tab ${!settingsOpen && active === tab.id ? "active" : ""}`}
+            className={`tab ${!settingsOpen && activeId === tab.id ? "active" : ""}`}
             onClick={() => { setSettingsOpen(false); setActive(tab.id); refreshTables(); }}
           >
             {t[tab.label]}
@@ -351,7 +380,7 @@ export function Sidebar() {
         <main className="body"><Active t={t} lang={s.lang} hasKey={hasKey} tables={tables} instructions={s.buildInstructions} skills={skills}
           box={{ text: buildText, setText: setBuildText, tables: buildTables, setTables: setBuildTables }}
           lastBuild={builtText === buildText ? lastBuild : null} building={building} staged={staged} clearStaged={() => setStaged(false)}
-          onBuild={async () => { await runBuild("user"); }} agentMode={false} linkStatus="waiting" /></main>
+          onBuild={async () => { await runBuild("user"); }} agentMode={agent} linkStatus={linkStatus} /></main>
       )}
 
       <footer className="footer">{t.footer}</footer>
