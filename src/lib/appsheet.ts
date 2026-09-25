@@ -3,7 +3,9 @@ import { makeBackup } from "./backup";
 import { saveBackup } from "./storage";
 import type { Table } from "./tables";
 import type { Change, FillResult } from "./changeset";
+import type { AppObjects } from "./app-objects";
 export type { Table, Column } from "./tables";
+export type { AppObjects } from "./app-objects";
 
 export interface AppSchema {
   appId: string | null;
@@ -22,6 +24,10 @@ export async function getSchema(): Promise<AppSchema> {
 
 export async function getTables(): Promise<Table[]> {
   return (await callBridge<Table[]>("getTables")) ?? [];
+}
+
+export async function getAppObjects(): Promise<AppObjects> {
+  return callBridge<AppObjects>("getAppObjects");
 }
 
 export function editorReady(): Promise<boolean> {

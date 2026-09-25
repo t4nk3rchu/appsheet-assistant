@@ -8,6 +8,7 @@ export type BridgeAction =
   | "getAppId"
   | "getAppName"
   | "getTables"
+  | "getAppObjects"
   | "editorReady"
   | "setFormatColumns"
   | "applyChanges"
