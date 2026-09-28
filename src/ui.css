@@ -215,6 +215,26 @@ textarea, input { caret-color: var(--accent); }
 h2.tooltitle { font-size: 13px; margin: 0; letter-spacing: 0.03em; text-transform: uppercase; color: var(--text-dim); font-weight: 800; }
 .lead { color: var(--text-dim); margin: -4px 0 2px; }
 
+/* ---- Build tab: layout B, "top command bar" ----
+   The panel itself never page-scrolls: only the board region does, and a
+   pinned action bar stays glued to the bottom, full width, always visible. */
+.body-build { overflow: hidden; }
+.build-cmdwrap { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.build-cmd { display: flex; gap: 8px; align-items: flex-end; }
+.build-cmd textarea {
+  flex: 1; min-height: 36px; max-height: 76px; overflow-y: auto; resize: none;
+}
+.build-cmd-btn { flex: none; }
+.chips-scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.chips-scroll .chip { flex: none; }
+.chip-recent { border-style: dashed; }
+.build-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.build-actionbar {
+  flex: none; margin: 0 -12px -14px; padding: 10px 12px;
+  border-top: 1px solid var(--border-strong); background: var(--bg-elev);
+}
+.build-actionbar .btn { width: 100%; }
+
 /* ---- fields ---- */
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field > label { font-weight: 700; font-size: 12px; color: var(--text-dim); }
@@ -303,23 +323,26 @@ label.check input { width: auto; }
   padding: 10px 8px; text-align: center; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
   font-size: 12px; background: var(--flap-notsaved-bg); color: var(--flap-notsaved-text); border-radius: var(--radius-sm);
 }
+.board-detail { display: block; margin-top: 2px; font-size: 11px; font-weight: 400; color: var(--text-dim); font-family: var(--font-mono); white-space: normal; }
 /* narrow sidebar: the "where" column drops first (sidebar width == viewport width) */
 @media (max-width: 340px) { .board-col-where { display: none; } }
 
 .board-ghost .board-row-ghost td { background: var(--bg-sunk); border: 1px dashed var(--border); border-radius: var(--radius-sm); height: 30px; }
 .board-ghost .board-row-ghost td:first-child { color: var(--text-dim); }
 
-/* flap word: per-character flip on status change */
-.flap-word { display: inline-flex; gap: 1px; flex-wrap: wrap; }
-.flap-char {
-  display: inline-block; min-width: 0.75em; text-align: center;
-  padding: 2px 3px; border-radius: 3px; font: 700 12px/1.2 var(--font-board);
+/* flap word: one shared plate (background/color/radius), so the status reads
+   as a word — "Done", not "D o n e" — while each character still mounts and
+   flips independently on a status change (the animation below). */
+.flap-word {
+  display: inline-flex; flex-wrap: wrap; border-radius: 3px; padding: 2px 5px;
+  font: 700 12px/1.2 var(--font-board);
   background: var(--flap-queued-bg); color: var(--flap-queued-text);
 }
-.flap-word.is-queued .flap-char { background: var(--flap-queued-bg); color: var(--flap-queued-text); }
-.flap-word.is-problem .flap-char, .flap-word.is-err .flap-char { background: var(--flap-err-bg); color: var(--flap-err-text); }
-.flap-word.is-warn .flap-char { background: var(--flap-warn-bg); color: var(--flap-warn-text); }
-.flap-word.is-ok .flap-char { background: var(--flap-ok-bg); color: var(--flap-ok-text); }
+.flap-char { display: inline-block; }
+.flap-word.is-queued { background: var(--flap-queued-bg); color: var(--flap-queued-text); }
+.flap-word.is-problem, .flap-word.is-err { background: var(--flap-err-bg); color: var(--flap-err-text); }
+.flap-word.is-warn { background: var(--flap-warn-bg); color: var(--flap-warn-text); }
+.flap-word.is-ok { background: var(--flap-ok-bg); color: var(--flap-ok-text); }
 
 @media (prefers-reduced-motion: no-preference) {
   .flap-char { animation: flap-in .28s cubic-bezier(.2, .8, .2, 1); }

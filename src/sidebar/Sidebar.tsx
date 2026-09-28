@@ -385,7 +385,7 @@ export function Sidebar() {
       ) : showChat ? (
         <AskAI t={t} lang={s.lang} hasKey={hasKey} tables={tables} chatMsgs={chatMsgs} setChatMsgs={setChatMsgs} />
       ) : (
-        <main className="body"><Active t={t} lang={s.lang} hasKey={hasKey} tables={tables} instructions={s.buildInstructions} skills={skills}
+        <main className={`body ${activeId === "build" ? "body-build" : ""}`}><Active t={t} lang={s.lang} hasKey={hasKey} tables={tables} instructions={s.buildInstructions} skills={skills}
           box={{ text: buildText, setText: setBuildText, tables: buildTables, setTables: setBuildTables }}
           lastBuild={builtText === buildText ? lastBuild : null} building={building} staged={staged} clearStaged={() => setStaged(false)}
           onBuild={async () => { await runBuild("user"); }} agentMode={agent} linkStatus={linkStatus} /></main>

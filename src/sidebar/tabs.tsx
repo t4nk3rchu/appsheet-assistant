@@ -7,8 +7,9 @@ import { useCompletion, ResultCard, ContextFields, MessageBar, errorMsg, mapErro
 import { Markdown } from "./Markdown";
 import { runGen } from "../lib/claude-gen";
 import { getTables, applyTypes, type Table } from "../lib/appsheet";
-import { summarize, type FillResult, type Issue } from "../lib/changeset";
-import { checkBox, type LastBuild } from "../lib/build-box";
+import { type FillResult, type Issue } from "../lib/changeset";
+import { describeChange } from "../lib/describe-change";
+import { checkBox, buildRefusal, type LastBuild } from "../lib/build-box";
 import { getRecentPrompts, addRecentPrompt } from "../lib/storage";
 import {
   changesetPrompt, formulaPrompt, explainPrompt, fixPrompt, typesPrompt, askPrompt,
@@ -57,21 +58,11 @@ function parseRawChanges(text: string): any[] {
   }
 }
 
-function whereOf(ch: any): string {
-  return ch?.table || ch?.view || ch?.slice || ch?.action || ch?.rule || "—";
-}
-
-function safeSummarize(ch: any): string {
-  try {
-    return summarize(ch);
-  } catch {
-    return `${ch?.op ?? "?"} ${ch?.name ?? ch?.table ?? ""}`.trim();
-  }
-}
-
 // Per-character flip: a full status-text change gives every character a new
 // React key, so the CSS mount animation (see .flap-char in ui.css) replays —
-// no JS timers. prefers-reduced-motion turns the animation off in CSS.
+// no JS timers. prefers-reduced-motion turns the animation off in CSS. The
+// word plate (background/color/radius) lives on .flap-word so the letters
+// read as one word; only the individual glyphs flip.
 function FlapWord({ text, className = "" }: { text: string; className?: string }) {
   return (
     <span className={`flap-word ${className}`} role="text" aria-label={text}>
@@ -82,7 +73,7 @@ function FlapWord({ text, className = "" }: { text: string; className?: string }
   );
 }
 
-interface BoardRow { key: string; n: number; change: string; where: string; status: string; kind: "queued" | "problem" | "ok" | "warn" | "err" }
+interface BoardRow { key: string; n: number; change: string; where: string; status: string; kind: "queued" | "problem" | "ok" | "warn" | "err"; detail?: string }
 
 function Board({ t, rows, notSaved }: { t: Dict; rows: BoardRow[]; notSaved: boolean }) {
   if (!rows.length) {
@@ -122,7 +113,10 @@ function Board({ t, rows, notSaved }: { t: Dict; rows: BoardRow[]; notSaved: boo
             <td>{r.n}</td>
             <td className="board-change" title={r.change}>{r.change}</td>
             <td className="board-col-where" title={r.where}>{r.where}</td>
-            <td><FlapWord text={r.status} className={`is-${r.kind}`} /></td>
+            <td title={r.detail}>
+              <FlapWord text={r.status} className={`is-${r.kind}`} />
+              {r.detail && <span className="board-detail">{r.detail}</span>}
+            </td>
           </tr>
         ))}
       </tbody>
@@ -143,10 +137,12 @@ function Board({ t, rows, notSaved }: { t: Dict; rows: BoardRow[]; notSaved: boo
    → the user clicks Save in the editor. Backup is taken before any write. */
 export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, lastBuild, building, onBuild, staged, clearStaged, agentMode, linkStatus }: TabProps) {
   const [ask, setAsk] = useState("");
+  const [askFocused, setAskFocused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const [showJson, setShowJson] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
+  const askRef = useRef<HTMLTextAreaElement>(null);
   const chips = [t.build_chip1, t.build_chip2, t.build_chip3, t.build_chip4];
   const text = box!.text;
   const useTables = box!.tables.length ? box!.tables : tables;
@@ -154,6 +150,16 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
   const edit = (v: string) => { box!.setText(v); clearStaged?.(); };
 
   useEffect(() => { getRecentPrompts().then(setRecent).catch(() => {}); }, []);
+
+  // Command bar: one line, grows to at most 3 lines while typing (CSS caps
+  // max-height; this just keeps the textarea's own height in sync so it
+  // doesn't scroll internally before it needs to).
+  useEffect(() => {
+    const el = askRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [ask]);
 
   async function generate() {
     setErr(null); setBusy(true);
@@ -193,14 +199,23 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
   let rows: BoardRow[] = [];
   let notSaved = false;
   if (lastBuild) {
-    rows = lastBuild.results.map((r: FillResult) => ({
-      key: `r${r.index}`,
-      n: r.index + 1,
-      change: r.label,
-      where: "—",
-      status: r.level === "ok" ? t.board_status_done : r.level === "warn" ? t.board_status_warning : t.board_status_failed,
-      kind: r.level === "ok" ? "ok" : r.level === "warn" ? "warn" : "err",
-    }));
+    // The board always lists the user's own change, never the autofill
+    // engine's internal label — map each result back to its change by index
+    // (results only display while the box still holds the built changeset,
+    // so validation.normalized[] still lines up 1:1 with lastBuild.results).
+    const normalized = validation?.normalized ?? [];
+    rows = lastBuild.results.map((r: FillResult) => {
+      const desc = describeChange(normalized[r.index], t);
+      return {
+        key: `r${r.index}`,
+        n: r.index + 1,
+        change: desc.change,
+        where: desc.where,
+        status: r.level === "ok" ? t.board_status_done : r.level === "warn" ? t.board_status_warning : t.board_status_failed,
+        kind: r.level === "ok" ? "ok" : r.level === "warn" ? "warn" : "err",
+        detail: r.detail,
+      };
+    });
     notSaved = rows.length > 0;
   } else if (building) {
     const n = validation?.normalized.length ?? rawChanges.length;
@@ -209,17 +224,22 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
     rows = rawChanges.map((ch, i) => {
       const errs = (issuesByIndex.get(i) ?? []).filter((x) => x.level === "error");
       const problem = errs[0]?.msg;
+      const desc = describeChange(ch, t);
       return {
         key: `c${i}`,
         n: i + 1,
-        change: safeSummarize(ch),
-        where: whereOf(ch),
+        change: desc.change,
+        where: desc.where,
         status: problem ? `${t.board_status_problem}: ${problem}` : t.board_status_queued,
         kind: problem ? "problem" : "queued",
       };
     });
   }
   const n = validation?.normalized.length ?? 0;
+  const refusal = !building && !lastBuild && !parseErr && text.trim() ? buildRefusal(text, { parseErr, validation }) : null;
+  const actionLabel = building ? t.build_applying : lastBuild ? t.build_buildAgain : `${t.build_apply} (${n})`;
+  const actionDisabled = building || (!lastBuild && (n === 0 || !!refusal));
+  const showChips = !agentMode && (askFocused || !ask.trim());
 
   return (
     <>
@@ -232,66 +252,66 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
           ? { kind: "ok", text: t.agent_connected }
           : { kind: "info", text: t.agent_waiting }),
         staged && { kind: "info", text: t.build_staged },
+        !staged && !lastBuild && { kind: "info", text: t.build_safetyInfo },
+        !lastBuild && !!refusal && { kind: "warn", text: mapError(new Error(refusal), t).main },
       ]} />
       {!agentMode && (
-        <>
-          <div className="field">
-            <label htmlFor="build-ask">{t.build_ph}</label>
+        <div className="build-cmdwrap">
+          <div className="build-cmd">
+            <label className="sr-only" htmlFor="build-ask">{t.build_ph}</label>
             <textarea
               id="build-ask"
+              ref={askRef}
               value={ask}
               onChange={(e) => setAsk(e.target.value)}
+              onFocus={() => setAskFocused(true)}
+              onBlur={() => setAskFocused(false)}
               onKeyDown={(e) => { if (e.ctrlKey && e.key === "Enter" && !busy && ask.trim() && hasKey) generate(); }}
               placeholder={t.build_ph}
-              rows={3}
+              rows={1}
             />
-            <span className="hint">{t.build_ctrlHint}</span>
-          </div>
-          {recent.length > 0 && (
-            <div className="chips" role="group" aria-label={t.build_recent}>
-              {recent.map((p) => <button key={p} className="chip" onClick={() => setAsk(p)} title={p}>{p}</button>)}
-            </div>
-          )}
-          <div className="chips">
-            {chips.map((ch) => <button key={ch} className="chip" onClick={() => setAsk(ch)}>{ch}</button>)}
-          </div>
-          <div className="row">
-            <button className="btn btn-primary" disabled={busy || !ask.trim() || !hasKey} onClick={generate}>
+            <button className="btn btn-primary build-cmd-btn" disabled={busy || !ask.trim() || !hasKey} onClick={generate}>
               {busy ? t.generating : t.generate}
             </button>
           </div>
-          <p className="hint">{t.build_hint}</p>
-        </>
-      )}
-
-      <Board t={t} rows={rows} notSaved={notSaved} />
-      {rows.length === 0 && !building && <p className="hint">{t.board_empty}</p>}
-
-      {!lastBuild && n > 0 && (
-        <div className="row">
-          <button className="btn btn-primary" disabled={building} onClick={build}>
-            {building ? t.build_applying : `${t.build_apply} (${n})`}
-          </button>
+          <span className="hint">{t.build_ctrlHint}</span>
+          {showChips && (
+            <div className="chips chips-scroll" role="group" aria-label={t.build_recent} onMouseDown={(e) => e.preventDefault()}>
+              {recent.map((p) => <button key={`r-${p}`} className="chip chip-recent" onClick={() => setAsk(p)} title={p}>{"↺ "}{p}</button>)}
+              {chips.map((ch) => <button key={ch} className="chip" onClick={() => setAsk(ch)}>{ch}</button>)}
+            </div>
+          )}
         </div>
       )}
-      {!lastBuild && validation && n === 0 && rawChanges.length === 0 && text.trim() && (
-        <p className="hint">{t.build_noChanges}</p>
-      )}
-      {!lastBuild && n > 0 && <p className="hint">{t.build_applyHint}</p>}
 
-      <div className="field">
-        <button type="button" className="btn btn-ghost" aria-expanded={showJson} onClick={() => setShowJson((v) => !v)}>
-          {showJson ? t.build_json_hide : t.build_json_show}
-        </button>
-        {showJson && (
-          <>
-            <label htmlFor="build-json">{t.build_json}</label>
-            <textarea id="build-json" className="code" value={text} rows={12}
-              placeholder={agentMode ? t.build_agentEmpty : t.build_json_ph}
-              onChange={(e) => edit(e.target.value)} />
-            {!agentMode && <span className="hint">{t.build_json_hint}</span>}
-          </>
+      <div className="build-scroll">
+        <Board t={t} rows={rows} notSaved={notSaved} />
+        {rows.length === 0 && !building && <p className="hint">{t.board_empty}</p>}
+        {!lastBuild && validation && n === 0 && rawChanges.length === 0 && text.trim() && (
+          <p className="hint">{t.build_noChanges}</p>
         )}
+        {!lastBuild && n > 0 && <p className="hint">{t.build_applyHint}</p>}
+
+        <div className="field">
+          <button type="button" className="btn btn-ghost" aria-expanded={showJson} onClick={() => setShowJson((v) => !v)}>
+            {showJson ? t.build_json_hide : t.build_json_show}
+          </button>
+          {showJson && (
+            <>
+              <label htmlFor="build-json">{t.build_json}</label>
+              <textarea id="build-json" className="code" value={text} rows={12}
+                placeholder={agentMode ? t.build_agentEmpty : t.build_json_ph}
+                onChange={(e) => edit(e.target.value)} />
+              {!agentMode && <span className="hint">{t.build_json_hint}</span>}
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="build-actionbar">
+        <button className="btn btn-primary" disabled={actionDisabled} onClick={build}>
+          {actionLabel}
+        </button>
       </div>
     </>
   );
