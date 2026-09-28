@@ -154,7 +154,7 @@ function Board({ t, rows, notSaved, onRemove, onEdit }: {
               {r.detail && <span className="board-detail">{r.detail}</span>}
             </td>
             {editable && (
-              <td className="board-actions">
+              <td className="board-actions"><span className="board-actions-inner">
                 {onEdit && (
                   <button type="button" className="board-btn" onClick={() => onEdit(r.n)} title={t.build_edit}
                     aria-label={fillTpl(t.build_editLabel, { n: r.n, desc: r.change })}>
@@ -167,7 +167,7 @@ function Board({ t, rows, notSaved, onRemove, onEdit }: {
                     <span aria-hidden="true">✕</span>
                   </button>
                 )}
-              </td>
+              </span></td>
             )}
           </tr>
         ))}

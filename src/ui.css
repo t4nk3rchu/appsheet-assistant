@@ -376,7 +376,10 @@ th.board-col-where { padding-left: 0; padding-right: 4px; }
    table's auto column-width pass, so "1%" measured near-zero and let the
    buttons render outside the cell's box, over the Status column. */
 th.board-col-actions, td.board-actions { width: 64px; white-space: nowrap; }
-.board-row td.board-actions { display: flex; gap: 4px; justify-content: flex-end; align-items: center; padding: 8px 8px 8px 0; }
+/* Stays a real table cell so it shares the row's height, background and border;
+   the buttons are laid out by the inner wrapper. */
+.board-row td.board-actions { padding: 0 8px 0 0; }
+.board-actions-inner { display: flex; gap: 4px; justify-content: flex-end; align-items: center; }
 .board-btn {
   border: 1px solid var(--border-strong); background: var(--bg-elev); color: var(--text-dim);
   border-radius: var(--radius-sm); font: 700 12px/1 var(--font-ui); cursor: pointer;
