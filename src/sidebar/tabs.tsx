@@ -71,6 +71,24 @@ interface BoardRow {
   kind: "queued" | "problem" | "ok" | "warn" | "err"; detail?: string; jargon?: JargonKey[];
 }
 
+// Mirrors the CSS breakpoint at which .board-col-where hides itself (see
+// ui.css) so the NOT SAVED row's colSpan always matches the columns that are
+// actually visible, instead of a number baked in ahead of time.
+const WHERE_DROP_QUERY = "(max-width: 340px)";
+
+function useWhereDropped(): boolean {
+  const [dropped, setDropped] = useState(
+    () => typeof window !== "undefined" && window.matchMedia(WHERE_DROP_QUERY).matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia(WHERE_DROP_QUERY);
+    const onChange = () => setDropped(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return dropped;
+}
+
 function Board({ t, rows, notSaved, onRemove, onEdit }: {
   t: Dict; rows: BoardRow[]; notSaved: boolean;
   // Row actions — only offered for the pre-build queue (see BuildApp): a
@@ -78,6 +96,10 @@ function Board({ t, rows, notSaved, onRemove, onEdit }: {
   onRemove?: (n: number) => void; onEdit?: (n: number) => void;
 }) {
   const editable = !!(onRemove || onEdit);
+  const whereDropped = useWhereDropped();
+  // #, Change, Status always show; Where drops at the narrow breakpoint;
+  // Actions only exists while rows are editable (pre-build).
+  const visibleCols = (whereDropped ? 3 : 4) + (editable ? 1 : 0);
   if (!rows.length) {
     return (
       <table className="board board-ghost" aria-label={t.tab_build}>
@@ -107,7 +129,11 @@ function Board({ t, rows, notSaved, onRemove, onEdit }: {
           <th scope="col">{t.board_col_change}</th>
           <th scope="col" className="board-col-where">{t.board_col_where}</th>
           <th scope="col">{t.board_col_status}</th>
-          {editable && <th scope="col" className="sr-only">{t.board_col_actions}</th>}
+          {editable && (
+            <th scope="col" className="board-col-actions">
+              <span className="sr-only">{t.board_col_actions}</span>
+            </th>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -130,15 +156,15 @@ function Board({ t, rows, notSaved, onRemove, onEdit }: {
             {editable && (
               <td className="board-actions">
                 {onEdit && (
-                  <button type="button" className="board-btn" onClick={() => onEdit(r.n)}
+                  <button type="button" className="board-btn" onClick={() => onEdit(r.n)} title={t.build_edit}
                     aria-label={fillTpl(t.build_editLabel, { n: r.n, desc: r.change })}>
-                    {t.build_edit}
+                    <span aria-hidden="true">✎</span>
                   </button>
                 )}
                 {onRemove && (
                   <button type="button" className="board-btn board-btn-remove" onClick={() => onRemove(r.n)}
                     aria-label={fillTpl(t.build_removeLabel, { n: r.n, desc: r.change })}>
-                    ✕
+                    <span aria-hidden="true">✕</span>
                   </button>
                 )}
               </td>
@@ -149,7 +175,7 @@ function Board({ t, rows, notSaved, onRemove, onEdit }: {
       {notSaved && (
         <tfoot>
           <tr>
-            <td colSpan={editable ? 5 : 4} className="board-notsaved">{t.build_saveReminder}</td>
+            <td colSpan={visibleCols} className="board-notsaved">{t.build_saveReminder}</td>
           </tr>
         </tfoot>
       )}
@@ -356,8 +382,6 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
         {!lastBuild && validation && n === 0 && rawChanges.length === 0 && text.trim() && (
           <p className="hint">{t.build_noChanges}</p>
         )}
-        {!lastBuild && n > 0 && <p className="hint">{t.build_applyHint}</p>}
-
         <div className="field">
           <button type="button" className="btn btn-ghost" aria-expanded={showJson} onClick={() => setShowJson((v) => !v)}>
             {showJson ? t.build_json_hide : t.build_json_show}

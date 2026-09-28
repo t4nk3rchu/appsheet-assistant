@@ -1,6 +1,6 @@
 {
   "name": "appsheet-assistant",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "AI assistant for the AppSheet editor: build columns/views/actions, back up config. Works with Claude Code (MCP), Gemini or your own API key. Firefox 142+.",
   "private": true,
   "type": "module",

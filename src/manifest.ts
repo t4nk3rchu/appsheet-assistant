@@ -6,7 +6,7 @@ export function buildManifest(target: Target) {
     manifest_version: 3,
     // NB: add-on name must not contain "Firefox"/"Mozilla" (AMO trademark rule).
     name: "AppSheet Copilot",
-    version: "1.4.0",
+    version: "1.4.1",
     // Max 132 chars (manifest schema) — longer fails the build.
     description: "AI assistant for the AppSheet editor: build columns, views and actions with Claude Code, Gemini or your own API key.",
     icons: { "48": "icons/icon48.png", "128": "icons/icon128.png" },

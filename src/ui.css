@@ -360,17 +360,28 @@ label.check input { width: auto; }
 }
 .board-row td:first-child { border-left: 1px solid var(--border); border-top-left-radius: var(--radius-sm); border-bottom-left-radius: var(--radius-sm); font-weight: 700; color: var(--text-dim); width: 1.8em; }
 .board-row td:last-child { border-right: 1px solid var(--border); border-top-right-radius: var(--radius-sm); border-bottom-right-radius: var(--radius-sm); }
-.board-change { max-width: 1px; width: 42%; }
+.board-change { max-width: 1px; width: 34%; }
 .board-change-text {
-  display: block; font-family: var(--font-mono); font-size: 12px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  font-family: var(--font-mono); font-size: 12px; white-space: normal;
+  overflow: hidden; word-break: break-word;
 }
 .board-jargon { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.board-col-where { max-width: 1px; width: 20%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }
-.board-row td.board-actions { width: 1%; white-space: nowrap; display: flex; gap: 4px; justify-content: flex-end; align-items: center; }
+.board-col-where { max-width: 1px; width: 22%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }
+th.board-col-where { padding-left: 0; padding-right: 4px; }
+/* The actions column only exists pre-build (see Board's `editable`) — give it
+   its own narrow, fixed-width column so it never eats into Where/Status. A
+   real px width (not the usual "width: 1%" shrink-to-content hack) because a
+   flex-display cell doesn't feed its children's min-content back into the
+   table's auto column-width pass, so "1%" measured near-zero and let the
+   buttons render outside the cell's box, over the Status column. */
+th.board-col-actions, td.board-actions { width: 64px; white-space: nowrap; }
+.board-row td.board-actions { display: flex; gap: 4px; justify-content: flex-end; align-items: center; padding: 8px 8px 8px 0; }
 .board-btn {
   border: 1px solid var(--border-strong); background: var(--bg-elev); color: var(--text-dim);
-  border-radius: var(--radius-sm); font: 700 11px/1 var(--font-ui); padding: 5px 8px; cursor: pointer; min-height: 26px;
+  border-radius: var(--radius-sm); font: 700 12px/1 var(--font-ui); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 24px; min-height: 24px; padding: 4px;
 }
 .board-btn:hover { color: var(--text); background: var(--bg-sunk); }
 .board-btn-remove { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border-strong)); }
@@ -393,7 +404,7 @@ label.check input { width: auto; }
    as a word — "Done", not "D o n e" — while each character still mounts and
    flips independently on a status change (the animation below). */
 .flap-word {
-  display: inline-flex; flex-wrap: wrap; border-radius: 3px; padding: 2px 5px;
+  display: inline-flex; flex-wrap: nowrap; white-space: nowrap; border-radius: 3px; padding: 2px 5px;
   font: 700 12px/1.2 var(--font-board);
   background: var(--flap-queued-bg); color: var(--flap-queued-text);
 }
