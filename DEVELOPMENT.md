@@ -40,6 +40,49 @@ npm test          # vitest run
 npx tsc --noEmit  # type-check
 ```
 
+## Coding-agent connection
+
+The **Coding agent (MCP)** provider connects the sidebar to a local helper that ships
+in the `mcp/` directory of [`t4nk3rchu/appsheet-architect`](https://github.com/t4nk3rchu/appsheet-architect)
+(installed into Claude Code / Antigravity as a plugin). It's a plain WebSocket, not
+MCP itself — the helper speaks MCP to the coding agent on one side and this small
+protocol to the sidebar on the other.
+
+- **Port:** `127.0.0.1:47813`. The desktop app / CLI starts one helper per Claude Code
+  session; the first to start binds the port and acts as hub, relaying calls for the
+  others (peers), so any open session can reach the tools, not just the one that
+  happens to hold the port.
+- **Origin rule:** the helper's WebSocket server accepts only two kinds of client —
+  a `moz-extension://` origin (the sidebar), or a connection with no `Origin` header
+  that presents the `appsheet-copilot-peer` subprotocol (another helper acting as a
+  peer). Everything else gets `403`.
+- **Frames:**
+  - Sidebar → helper, on connect: `{ type: "hello", addonVersion }`.
+  - Helper → sidebar, one call at a time: `{ type: "call", id, tool, args }`.
+  - Sidebar → helper, the reply: `{ type: "result", id, ok, result }` or
+    `{ type: "result", id, ok: false, error }`.
+  - Peer-to-peer relay frames are the same `call` shape plus `timeoutMs`, sent over a
+    connection opened with subprotocol `appsheet-copilot-peer` and no `Origin`.
+- **Why the CSP change:** Firefox's default MV3 `extension_pages` CSP adds
+  `upgrade-insecure-requests`, which rewrites the sidebar's `ws://127.0.0.1:47813` to
+  `wss://` and breaks the connection. `src/manifest.ts` sets an explicit
+  `content_security_policy.extension_pages` (`script-src 'self';`, no
+  `upgrade-insecure-requests`) for Firefox only.
+- **Sidebar-side code:** `src/lib/agent-link.ts` — `connectAgentLink()` is the
+  WebSocket client (retries every 3 s while the provider is set to `agent`);
+  `handleCall()` answers the four tools (`appsheet_get_app`,
+  `appsheet_stage_changeset`, `appsheet_build`, `appsheet_get_build_result`) and is
+  unit-tested with injected `AgentDeps`, no real socket needed.
+
+**Testing it locally:** in Claude Code, `/plugin marketplace add <local checkout of
+appsheet-architect>` then `/plugin install appsheet-architect@appsheet-architect`, and
+start a session (it starts the helper). Load a dev build of this extension, open the
+sidebar on an AppSheet app, set **Provider → Coding agent (MCP)**, and check the Build
+tab shows **✓ Connected to your coding agent**; then ask the agent to call
+`appsheet_get_app`. After changing the helper, update the installed plugin copy and
+close every agent session so no old helper keeps the port. The helper's own tests:
+`cd mcp && npm test` in that repo.
+
 ## Releasing
 
 1. Bump `version` in both `package.json` and `src/manifest.ts`, and commit.

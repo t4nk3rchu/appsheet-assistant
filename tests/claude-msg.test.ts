@@ -65,20 +65,14 @@ describe("decideTurn", () => {
 });
 
 describe("buildSessionMessage", () => {
-  const base = { skillName: "", system: "SPEC+RULES", prompt: "add a bot", schemaText: "SCHEMA", needsSchema: true };
+  const base = { system: "SPEC+RULES", prompt: "add a bot", schemaText: "SCHEMA", needsSchema: true };
   it("first use: instructions + schema + prompt", () => {
-    const m = buildSessionMessage({ ...base, systemSent: false, schemaChanged: true });
-    expect(m).toBe("SPEC+RULES\n\nSCHEMA\n\nadd a bot");
+    expect(buildSessionMessage({ ...base, systemSent: false, schemaChanged: true })).toBe("SPEC+RULES\n\nSCHEMA\n\nadd a bot");
   });
   it("later turn, unchanged schema: just the prompt", () => {
     expect(buildSessionMessage({ ...base, systemSent: true, schemaChanged: false })).toBe("add a bot");
   });
-  it("claude.ai account skill: slash-commands the skill, still sends instructions once", () => {
-    const m = buildSessionMessage({ ...base, skillName: "appsheet-architect", systemSent: false, schemaChanged: false });
-    expect(m).toBe("SPEC+RULES\n\n/appsheet-architect add a bot");
-  });
   it("needsSchema false: never includes schema even when changed (e.g. Ask AI)", () => {
-    const m = buildSessionMessage({ ...base, needsSchema: false, systemSent: true, schemaChanged: true });
-    expect(m).toBe("add a bot");
+    expect(buildSessionMessage({ ...base, needsSchema: false, systemSent: true, schemaChanged: true })).toBe("add a bot");
   });
 });

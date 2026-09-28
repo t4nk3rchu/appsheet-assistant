@@ -2,11 +2,10 @@
 // provider/auth mode so the tabs don't each branch:
 //   - gemini/deepseek/claude in "api" mode → the existing background completion
 //     (lib/ai.complete → provider or Anthropic API), full system+prompt.
-//   - Claude or Gemini in "session" mode → a lean message driven into the
-//     logged-in claude.ai / gemini.google.com tab via the background
-//     "session-generate" handler, with optional live streaming and one-time
-//     schema priming. Claude leans on an uploaded skill or a primer; Gemini
-//     leans on the Gem (which holds the instructions).
+//   - Gemini in "session" mode → a lean message driven into the logged-in
+//     gemini.google.com tab via the background "session-generate" handler,
+//     with optional live streaming and one-time schema priming. Gemini leans
+//     on the Gem (which holds the instructions).
 import browser from "webextension-polyfill";
 import { complete } from "./ai";
 import { getSettings, type Settings } from "./storage";
@@ -19,10 +18,9 @@ export interface GenOpts {
   onStream?: (partial: string) => void; // live deltas (Ask AI, session mode only)
 }
 
-/** True when the current provider is driving a logged-in tab (no API key). */
+/** True when the provider drives a logged-in chat tab (Gemini Gem) instead of an API. */
 export function isSessionMode(s: Settings): boolean {
-  return (s.provider === "claude" && s.claudeAuthMode === "session") ||
-    (s.provider === "gemini" && s.geminiAuthMode === "session");
+  return s.provider === "gemini" && s.geminiAuthMode === "session";
 }
 
 export async function runGen(system: string, prompt: string, opts: GenOpts = {}): Promise<string> {
@@ -45,7 +43,7 @@ export async function runGen(system: string, prompt: string, opts: GenOpts = {})
   try {
     const res: any = await browser.runtime.sendMessage({
       __hoc: "session-generate", provider: s.provider, system, prompt, schemaText, tables,
-      needsSchema: !!opts.needsSchema, skillSource: s.claudeSkillSource, skillName: s.claudeSkillName, streamId,
+      needsSchema: !!opts.needsSchema, streamId,
     });
     if (res?.needsLogin) throw new Error(signInMsg(s.provider));
     if (res?.error) throw new Error(res.error);
@@ -57,7 +55,7 @@ export async function runGen(system: string, prompt: string, opts: GenOpts = {})
 
 /** Prime the session for a specific AppSheet app: navigates to (or creates) the
  *  app's dedicated conversation and sends the schema with app context so the AI
- *  knows which app it's working on. Works for both Claude and Gemini. */
+ *  knows which app it's working on. */
 export async function primeApp(provider: string, appId: string, appName: string, tables: Table[]): Promise<void> {
   const res: any = await browser.runtime.sendMessage({
     __hoc: "session-prime-app", provider, appId, appName,
@@ -67,6 +65,5 @@ export async function primeApp(provider: string, appId: string, appName: string,
   if (res?.error) throw new Error(res.error);
 }
 
-const signInMsg = (provider: string) => provider === "gemini"
-  ? "Not signed in to Google in this browser — sign in at gemini.google.com (Gems need an account), then press Link again."
-  : "Not signed in to claude.ai in this browser — sign in, then try again.";
+const signInMsg = (_provider: string) =>
+  "Not signed in to Google in this browser — sign in at gemini.google.com (Gems need an account), then press Link again.";

@@ -5,6 +5,7 @@
 // MAIN world has — so the whole engine lives here, not in the content script.
 import { REQ_TAG, RES_TAG, type BridgeAction } from "../lib/messaging";
 import { extractTables, type Table } from "../lib/tables";
+import { extractAppObjects } from "../lib/app-objects";
 import { setFormatColumns, applyChanges, applyTypes, editorReady } from "./autofill";
 
 declare global {
@@ -46,6 +47,8 @@ async function handle(action: BridgeAction, payload: any): Promise<unknown> {
       return app()?.appName ?? app()?.appTemplate?.Name ?? app()?.appTemplate?.ShortName ?? null;
     case "getTables":
       return getTables();
+    case "getAppObjects":
+      return extractAppObjects(app());
     case "editorReady":
       return editorReady();
     case "setFormatColumns":

@@ -39,8 +39,8 @@ Click **⚙** in the sidebar header, then pick a **Provider**.
 
 | Provider | Sign-in option | What you need |
 |---|---|---|
-| **Claude (claude.ai)** | Sign in (claude.ai session) | A claude.ai account. No API key. |
-| | API key (Anthropic) | An API key from [console.anthropic.com](https://console.anthropic.com). |
+| **Claude (API)** | API key | A key from [console.anthropic.com](https://console.anthropic.com). |
+| **Coding agent (MCP)** | — | Claude Code or Antigravity, with the appsheet-architect plugin. |
 | **Google Gemini** | Sign in (gemini.google.com Gem) | A Google account and a Gem you create. No API key. |
 | | API key (Generative Language) | A key from [Google AI Studio](https://aistudio.google.com/app/apikey). |
 | **DeepSeek** | API key | A key from the [DeepSeek platform](https://platform.deepseek.com/). |
@@ -49,25 +49,19 @@ API keys are stored only in your browser. **Base URL** is optional; point DeepSe
 a local OpenAI-compatible server to use your own model, e.g. Ollama
 `http://localhost:11434/v1` or LM Studio `http://localhost:1234/v1`.
 
-### Using claude.ai or a Gemini Gem (no API key)
+### Using a Gemini Gem (no API key)
 
-In these modes the add-on types your request into your own logged-in claude.ai or
-Gemini tab and reads the answer back, so it uses your existing subscription.
+In this mode the add-on types your request into your own logged-in Gemini tab and
+reads the answer back, so it uses your existing subscription.
 
 **One-time setup**
 
-- **Claude:** choose *Sign in (claude.ai session)*, click **Sign in to claude.ai**, log
-  in, then click **Refresh** until it shows **✓ Signed in**.
-  Optional: if you've installed the [AppSheet Architect skill](https://github.com/t4nk3rchu/appsheet-architect)
-  on claude.ai, tick *"I have the AppSheet Architect skill installed"* and enter its
-  name — each request then also calls the skill.
-- **Gemini:** choose *Sign in (gemini.google.com Gem)* and click
-  **Open gemini.google.com** to check you're signed in. **Gem URL** is optional: leave
-  it empty to use plain Gemini, or paste a Gem's link (`https://gemini.google.com/gem/…`)
-  to work inside that Gem.
+Choose *Sign in (gemini.google.com Gem)* and click **Open gemini.google.com** to check
+you're signed in. **Gem URL** is optional: leave it empty to use plain Gemini, or paste
+a Gem's link (`https://gemini.google.com/gem/…`) to work inside that Gem.
 
-The add-on sends each tool's instructions the first time you use it in a
-conversation, so neither needs any special setup.
+The add-on sends the tool's instructions the first time you use it in a conversation,
+so the Gem needs no special setup.
 
 **Link each app once**
 
@@ -82,9 +76,45 @@ yet (or after restarting Firefox).
 
 **While you work**
 
-- Keep the claude.ai / Gemini tab open, and don't type in it while the add-on is
-  waiting for an answer. The add-on reuses an open tab rather than opening new ones.
-- These conversations appear in your claude.ai / Gemini history like any other chat.
+- Keep the Gemini tab open, and don't type in it while the add-on is waiting for an
+  answer. The add-on reuses an open tab rather than opening new ones.
+- These conversations appear in your Gemini history like any other chat.
+
+## Use with a coding agent (Claude Code / Antigravity)
+
+The **Coding agent (MCP)** provider lets Claude Code or Antigravity read your open
+app and build changes directly, through a small local helper — no API key, no
+tab-driving. In this mode the sidebar shows only **Build** and **About**: formulas,
+explanations, fixes and questions happen in the agent's chat.
+
+**Setup**
+
+1. Install the [appsheet-architect](https://github.com/t4nk3rchu/appsheet-architect)
+   plugin in your coding agent (requires Node.js 18+):
+
+   ```
+   /plugin marketplace add t4nk3rchu/appsheet-architect
+   /plugin install appsheet-architect@appsheet-architect
+   ```
+
+   For Antigravity, see the plugin's README ("Install in Antigravity").
+
+2. In the sidebar, click **⚙** and set **Provider** to **Coding agent (MCP)**.
+3. Keep the sidebar open on the app you want to work on, and start (or keep open) a
+   Claude Code session with the plugin loaded.
+
+**Use it**
+
+Ask your coding agent things like:
+
+- *"Look at my open AppSheet app and suggest a Status column for Tasks."*
+- *"Add a Status column (Enum: New, Doing, Done) to Tasks, a view grouped by Status,
+  and build it."*
+
+The agent reads the app through `appsheet_get_app`, stages changes into the Build tab
+with `appsheet_stage_changeset`, and can run them with `appsheet_build` — the same
+Build now step as generating from the sidebar. `appsheet_build` asks your permission
+each time. To keep confirming every build, don't choose "always allow" for it.
 
 ## The tools
 
@@ -138,26 +168,38 @@ write or edit changes by hand in the Build tab.
 - **Structure only.** It edits app configuration, never your rows or data.
 - **Backup first.** Before building, a copy of the app's configuration is kept in
   your browser's local storage (last 5).
+- **Every build is confirmed** — by you clicking **Build now**, or by approving your
+  coding agent's `appsheet_build` request.
 - **What leaves your browser:** only when you use an AI tool, your request plus the
   open app's structure (table and column names, types, formulas) go to the provider
-  you chose — or into your own claude.ai / Gemini chat in sign-in mode.
+  you chose — or into your own Gemini chat in sign-in mode. In Coding agent mode, the
+  app's structure goes from the sidebar to the helper on your own PC (127.0.0.1) and
+  on to your coding agent.
 
 ## Troubleshooting
 
 - **"Open the AppSheet editor tab first"** — make the AppSheet editor the active tab
   and wait for it to finish loading. After installing or updating the add-on, reload
   the AppSheet tab once.
-- **Status says "Not signed in" / the claude.ai or Gemini tab doesn't respond** —
-  reload that tab (tabs opened before the add-on was installed or updated can't be
-  reached), make sure you're logged in, then click **Refresh**.
+- **Status says "Not signed in" / the Gemini tab doesn't respond** — reload that tab
+  (tabs opened before the add-on was installed or updated can't be reached), make sure
+  you're logged in, then click **Refresh**.
 - **"Add your API key in Settings first"** — enter your key in **⚙**.
-- **"Press Link in the header…"** — you're in claude.ai / Gemini sign-in mode and this
-  app isn't linked yet; click **Link**.
+- **"Press Link in the header…"** — you're in Gemini sign-in mode and this app isn't
+  linked yet; click **Link**.
 - **"Couldn't open your Gem"** — Gems need a signed-in Google account. Sign in to
   Google in the same Firefox window the add-on runs in (not just another browser or
   profile), with an account that can open the Gem, then press **Link** again.
 - **"Couldn't read the AI's JSON"** — click **Generate** again, or fix the JSON in the
   box by hand; the change list updates as you type.
+- **"Waiting for your coding agent"** — start a Claude Code session with the
+  appsheet-architect plugin installed (the desktop app's `/mcp` list may not show
+  plugin servers — if Claude can call `appsheet_get_app`, it's loaded). Each session
+  starts its own helper; the first one binds the port and relays for the rest, so
+  any open session can reach the tools — you don't need to reopen a specific one.
+- **"Port 47813 is held by another program or an older AppSheet helper"** — exactly
+  that: after updating the plugin, close all your Claude Code sessions so no old
+  helper keeps holding the port, then start a new one.
 
 ## Building from source
 

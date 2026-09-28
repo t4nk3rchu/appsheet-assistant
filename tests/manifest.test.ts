@@ -13,12 +13,22 @@ describe("buildManifest", () => {
     expect(m.name).not.toContain("Firefox");
     expect(m.browser_specific_settings.gecko.data_collection_permissions.required).toContain("websiteContent");
   });
+  it("firefox CSP allows the sidebar's ws://127.0.0.1 connection (no upgrade-insecure-requests)", () => {
+    const m = buildManifest("firefox") as any;
+    expect(m.content_security_policy.extension_pages).toContain("script-src 'self'");
+    expect(m.content_security_policy.extension_pages).not.toContain("upgrade-insecure-requests");
+  });
   it("chrome target uses service_worker, no gecko settings", () => {
     const m = buildManifest("chrome") as any;
     expect(m.background.service_worker).toBe("src/background/index.ts");
     expect(m.background.scripts).toBeUndefined();
     expect(m.browser_specific_settings).toBeUndefined();
     expect(m.name).not.toContain("(Firefox)");
+  });
+  it("no longer touches claude.ai", () => {
+    const m = buildManifest("firefox") as any;
+    expect(m.host_permissions).not.toContain("https://claude.ai/*");
+    expect(m.content_scripts.flatMap((c: any) => c.matches)).not.toContain("https://claude.ai/*");
   });
   it("both declare the MAIN-world content script and host permissions for v1 providers", () => {
     for (const t of ["firefox", "chrome"] as const) {

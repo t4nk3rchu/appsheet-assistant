@@ -6,9 +6,9 @@ export function buildManifest(target: Target) {
     manifest_version: 3,
     // NB: add-on name must not contain "Firefox"/"Mozilla" (AMO trademark rule).
     name: "AppSheet Copilot",
-    version: "1.3.0",
+    version: "1.4.0",
     // Max 132 chars (manifest schema) — longer fails the build.
-    description: "AI assistant for the AppSheet editor: build columns, views and actions via claude.ai, Gemini Gems or your own API key.",
+    description: "AI assistant for the AppSheet editor: build columns, views and actions with Claude Code, Gemini or your own API key.",
     icons: { "48": "icons/icon48.png", "128": "icons/icon128.png" },
     // No default_popup: clicking the toolbar icon toggles the sidebar / side
     // panel instead (wired in src/background/index.ts).
@@ -20,7 +20,6 @@ export function buildManifest(target: Target) {
       "https://generativelanguage.googleapis.com/*",
       "https://api.deepseek.com/*",
       "https://api.anthropic.com/*",
-      "https://claude.ai/*",
       "https://gemini.google.com/*",
     ],
     content_scripts: [
@@ -33,11 +32,6 @@ export function buildManifest(target: Target) {
         matches: ["https://www.appsheet.com/template/*", "https://www.appsheet.com/Template/*"],
         js: ["src/content/bridge.ts"],
         world: "MAIN",
-        run_at: "document_idle",
-      },
-      {
-        matches: ["https://claude.ai/*"],
-        js: ["src/content/claude-driver.ts"],
         run_at: "document_idle",
       },
       {
@@ -65,6 +59,10 @@ export function buildManifest(target: Target) {
       },
     };
     base.background = { scripts: ["src/background/index.ts"] };
+    // Firefox's default MV3 extension-page CSP adds upgrade-insecure-requests,
+    // which rewrites the sidebar's ws://127.0.0.1 (local coding-agent helper) to
+    // wss:// and breaks it. Same policy minus that directive.
+    base.content_security_policy = { extension_pages: "script-src 'self';" };
     base.browser_specific_settings = {
       gecko: {
         // 142.0: floor for data_collection_permissions on both desktop (140+)
@@ -73,7 +71,7 @@ export function buildManifest(target: Target) {
         strict_min_version: "142.0",
         // Data-collection disclosure. The AI-generation feature (optional)
         // transmits the open app's structure + your prompt to the AI provider you
-        // configure, OR to your own logged-in claude.ai session. Everything else
+        // configure, OR to your own logged-in Gemini Gem session. Everything else
         // stays on-device.
         // NOTE: verify this matches your intended disclosure in the AMO form.
         data_collection_permissions: { required: ["websiteContent"] },

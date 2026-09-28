@@ -3,7 +3,7 @@ import type { Backup } from "./backup";
 import type { Skill } from "./skills";
 
 export interface Settings {
-  provider: "gemini" | "deepseek" | "claude";
+  provider: "gemini" | "deepseek" | "claude" | "agent";
   apiKeys: Record<string, string>;
   baseUrls: Record<string, string>;
   darkMode: boolean;
@@ -11,14 +11,6 @@ export interface Settings {
   // Persistent app conventions / guidance the AI reads before every Build App
   // generation (naming rules, preferred patterns, house style, …).
   buildInstructions: string;
-  // Claude (claude.ai) connector: how the changeset spec/skill reaches the chat.
-  // "primer" = inject the spec as the first message; "account" = trigger a skill
-  // the user uploaded via claude.ai Customize, by name.
-  claudeSkillSource: "primer" | "account";
-  claudeSkillName: string;
-  // Claude auth mode: "session" drives the logged-in claude.ai tab (subscription,
-  // no key); "api" uses the Anthropic API with apiKeys.claude.
-  claudeAuthMode: "session" | "api";
   // Gemini auth mode: "session" drives the logged-in gemini.google.com tab inside
   // a Gem (geminiGemUrl); "api" uses the Generative Language API with apiKeys.gemini.
   geminiAuthMode: "session" | "api";
@@ -28,14 +20,18 @@ export interface Settings {
   geminiGemUrl: string;
 }
 
-const DEFAULTS: Settings = { provider: "gemini", apiKeys: {}, baseUrls: {}, darkMode: false, lang: "vi", buildInstructions: "", claudeSkillSource: "primer", claudeSkillName: "appsheet-architect", claudeAuthMode: "session", geminiAuthMode: "api", geminiGemUrl: "" };
+const DEFAULTS: Settings = { provider: "gemini", apiKeys: {}, baseUrls: {}, darkMode: false, lang: "vi", buildInstructions: "", geminiAuthMode: "api", geminiGemUrl: "" };
 const S_KEY = "settings";
 const B_KEY = "backups";
 const SK_KEY = "skills";
+const RP_KEY = "recentPrompts";
+const RECENT_PROMPTS_MAX = 5;
 
 export async function getSettings(): Promise<Settings> {
   const got = (await browser.storage.local.get(S_KEY)) as any;
-  return { ...DEFAULTS, ...(got[S_KEY] ?? {}) };
+  // Removed in 1.4.0 (claude.ai session mode) — ignore leftovers from older versions.
+  const { claudeAuthMode, claudeSkillSource, claudeSkillName, ...stored } = got[S_KEY] ?? {};
+  return { ...DEFAULTS, ...stored };
 }
 export async function saveSettings(patch: Partial<Settings>): Promise<void> {
   const next = { ...(await getSettings()), ...patch };
@@ -58,4 +54,17 @@ export async function getSkills(): Promise<Skill[]> {
 }
 export async function saveSkills(skills: Skill[]): Promise<void> {
   await browser.storage.local.set({ [SK_KEY]: skills });
+}
+
+/** Last few Build App prompts (most recent first), shown as reusable chips. */
+export async function getRecentPrompts(): Promise<string[]> {
+  const got = (await browser.storage.local.get(RP_KEY)) as any;
+  return got[RP_KEY] ?? [];
+}
+export async function addRecentPrompt(text: string): Promise<string[]> {
+  const trimmed = text.trim();
+  const cur = await getRecentPrompts();
+  const next = trimmed ? [trimmed, ...cur.filter((p) => p !== trimmed)].slice(0, RECENT_PROMPTS_MAX) : cur;
+  await browser.storage.local.set({ [RP_KEY]: next });
+  return next;
 }

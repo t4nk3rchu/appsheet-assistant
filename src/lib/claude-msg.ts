@@ -1,5 +1,5 @@
-// src/lib/claude-msg.ts — pure helpers for the claude.ai connector. No DOM, no
-// browser.* — safe to unit-test and to import from any world.
+// src/lib/claude-msg.ts — pure helpers for the Gemini session connector. No
+// DOM, no browser.* — safe to unit-test and to import from any world.
 import type { Table } from "./tables";
 
 /** Pull the outermost {…} JSON object out of a chat reply (fences/prose stripped). */
@@ -48,12 +48,10 @@ export function decideTurn(
   return { systemSent, schemaChanged, next: { sent: systemSent ? sent : [...sent, systemHash], schemaHash, tabId } };
 }
 
-/** Build the chat message to send in SESSION mode (claude.ai or Gemini), for any
- *  tool: the tool's instructions unless already sent in this conversation, the
- *  schema for schema-dependent tools when it changed, then the prompt —
- *  prefixed with `/<skillName> ` when a claude.ai account skill is used. */
+/** Build the chat message to send in SESSION mode (Gemini), for any tool: the
+ *  tool's instructions unless already sent in this conversation, the schema
+ *  for schema-dependent tools when it changed, then the prompt. */
 export function buildSessionMessage(args: {
-  skillName: string; // "" = no slash command
   system: string;
   systemSent: boolean;
   prompt: string;
@@ -61,10 +59,10 @@ export function buildSessionMessage(args: {
   needsSchema: boolean;
   schemaChanged: boolean;
 }): string {
-  const { skillName, system, systemSent, prompt, schemaText, needsSchema, schemaChanged } = args;
+  const { system, systemSent, prompt, schemaText, needsSchema, schemaChanged } = args;
   const parts: string[] = [];
   if (!systemSent && system.trim()) parts.push(system);
   if (needsSchema && schemaChanged) parts.push(schemaText);
-  parts.push((skillName ? `/${skillName} ` : "") + prompt);
+  parts.push(prompt);
   return parts.join("\n\n");
 }

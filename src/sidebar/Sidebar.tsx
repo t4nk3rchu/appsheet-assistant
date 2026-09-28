@@ -5,20 +5,23 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import browser from "webextension-polyfill";
 import { getSettings, saveSettings, getSkills, saveSkills, type Settings } from "../lib/storage";
 import { parseSkill, parseSkillZip, type Skill } from "../lib/skills";
-import { getTables, getSchema, type Table } from "../lib/appsheet";
+import { getTables, getSchema, applyChangeset, editorReady, getAppObjects, type Table } from "../lib/appsheet";
 import { primeApp, isSessionMode } from "../lib/claude-gen";
 import { PROVIDERS } from "../lib/providers";
+import { checkBox, buildRefusal, type LastBuild } from "../lib/build-box";
+import { connectAgentLink, handleCall, type LinkStatus, type AgentDeps } from "../lib/agent-link";
+import type { FillResult } from "../lib/changeset";
 import { dict } from "./i18n";
 import type { Dict } from "./i18n";
-import { BuildApp, Formula, Explain, Fix, AskAI, SetType, About } from "./tabs";
+import { StatusLine } from "./kit";
+import { visibleTabIds } from "./tab-rules";
+import { BuildApp, Expression, AskAI, SetType, About } from "./tabs";
 
 const TABS = [
   { id: "build", label: "tab_build", C: BuildApp },
-  { id: "formula", label: "tab_formula", C: Formula },
-  { id: "explain", label: "tab_explain", C: Explain },
-  { id: "fix", label: "tab_fix", C: Fix },
-  { id: "ask", label: "tab_ask", C: AskAI },
+  { id: "expression", label: "tab_expression", C: Expression },
   { id: "types", label: "tab_types", C: SetType },
+  { id: "ask", label: "tab_ask", C: AskAI },
   { id: "contact", label: "tab_contact", C: About },
 ] as const;
 
@@ -30,76 +33,6 @@ function useSettings(): [Settings | null, (p: Partial<Settings>) => void] {
     saveSettings(p);
   };
   return [s, patch];
-}
-
-// Claude auth: session (claude.ai sign-in + live status) or Anthropic API key.
-function ClaudeAuthFields({ s, patch, t }: { s: Settings; patch: (p: Partial<Settings>) => void; t: Dict }) {
-  const [status, setStatus] = useState<"unknown" | "in" | "out" | "checking">("unknown");
-  const check = useCallback(async () => {
-    setStatus("checking");
-    try {
-      const res: any = await browser.runtime.sendMessage({ __hoc: "session-status", provider: "claude" });
-      setStatus(res?.signedIn ? "in" : "out");
-    } catch {
-      setStatus("unknown");
-    }
-  }, []);
-  useEffect(() => { if (s.claudeAuthMode === "session") check(); }, [s.claudeAuthMode, check]);
-  const signin = async () => {
-    await browser.runtime.sendMessage({ __hoc: "session-signin", provider: "claude" });
-    setTimeout(check, 1500);
-  };
-  const statusText = status === "in" ? t.set_status_in : status === "out" ? t.set_status_out
-    : status === "checking" ? t.set_status_checking : t.set_status_unknown;
-  return (
-    <>
-      <div className="field">
-        <label>{t.set_claudeMode}</label>
-        <select value={s.claudeAuthMode} onChange={(e) => patch({ claudeAuthMode: e.target.value as any })}>
-          <option value="session">{t.set_claudeMode_session}</option>
-          <option value="api">{t.set_claudeMode_api}</option>
-        </select>
-      </div>
-      {s.claudeAuthMode === "session" ? (
-        <>
-          <div className="field">
-            <div className="row" style={{ gap: 6, alignItems: "center" }}>
-              <button className="btn" onClick={signin}>{t.set_signin}</button>
-              <button className="btn" onClick={check} disabled={status === "checking"}>{t.set_status_check}</button>
-              <span className={`status status-${status}`}>{statusText}</span>
-            </div>
-            <span className="hint">{t.set_claudeSignin}</span>
-          </div>
-          <label className="row" style={{ gap: 6 }}>
-            <input type="checkbox"
-              checked={s.claudeSkillSource === "account"}
-              onChange={(e) => patch({ claudeSkillSource: e.target.checked ? "account" : "primer" })} />
-            {t.set_claudeHasSkill}
-          </label>
-          {s.claudeSkillSource === "account" && (
-            <div className="field" style={{ marginTop: 4 }}>
-              <label>{t.set_skillName}</label>
-              <input type="text" value={s.claudeSkillName}
-                onChange={(e) => patch({ claudeSkillName: e.target.value })} />
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          <div className="field">
-            <label>{t.set_apiKey}</label>
-            <input type="password" value={s.apiKeys.claude ?? ""}
-              onChange={(e) => patch({ apiKeys: { ...s.apiKeys, claude: e.target.value } })} />
-          </div>
-          <div className="field">
-            <label>{t.set_baseUrl}</label>
-            <input type="text" value={s.baseUrls.claude ?? ""}
-              onChange={(e) => patch({ baseUrls: { ...s.baseUrls, claude: e.target.value } })} />
-          </div>
-        </>
-      )}
-    </>
-  );
 }
 
 // Gemini auth: session (gemini.google.com Gem + live status) or Generative
@@ -122,11 +55,12 @@ function GeminiAuthFields({ s, patch, t }: { s: Settings; patch: (p: Partial<Set
   };
   const statusText = status === "in" ? t.set_status_in : status === "out" ? t.set_status_out
     : status === "checking" ? t.set_status_checking : t.set_status_unknown;
+  const statusKind = status === "in" ? "ok" : status === "out" ? "err" : status === "checking" ? "pending" : "idle";
   return (
     <>
       <div className="field">
-        <label>{t.set_geminiMode}</label>
-        <select value={s.geminiAuthMode} onChange={(e) => patch({ geminiAuthMode: e.target.value as any })}>
+        <label htmlFor="set-geminiMode">{t.set_geminiMode}</label>
+        <select id="set-geminiMode" value={s.geminiAuthMode} onChange={(e) => patch({ geminiAuthMode: e.target.value as any })}>
           <option value="session">{t.set_geminiMode_session}</option>
           <option value="api">{t.set_geminiMode_api}</option>
         </select>
@@ -134,8 +68,8 @@ function GeminiAuthFields({ s, patch, t }: { s: Settings; patch: (p: Partial<Set
       {s.geminiAuthMode === "session" ? (
         <>
           <div className="field">
-            <label>{t.set_gemUrl}</label>
-            <input type="text" value={s.geminiGemUrl} placeholder="https://gemini.google.com/gem/…"
+            <label htmlFor="set-gemUrl">{t.set_gemUrl}</label>
+            <input id="set-gemUrl" type="text" value={s.geminiGemUrl} placeholder="https://gemini.google.com/gem/…"
               onChange={(e) => patch({ geminiGemUrl: e.target.value })} />
             <span className="hint">{t.set_gemUrl_hint}</span>
           </div>
@@ -143,20 +77,20 @@ function GeminiAuthFields({ s, patch, t }: { s: Settings; patch: (p: Partial<Set
             <div className="row" style={{ gap: 6, alignItems: "center" }}>
               <button className="btn" onClick={signin}>{t.set_geminiSignin_btn}</button>
               <button className="btn" onClick={check} disabled={status === "checking"}>{t.set_status_check}</button>
-              <span className={`status status-${status}`}>{statusText}</span>
+              <StatusLine kind={statusKind} text={statusText} />
             </div>
           </div>
         </>
       ) : (
         <>
           <div className="field">
-            <label>{t.set_apiKey}</label>
-            <input type="password" value={s.apiKeys.gemini ?? ""}
+            <label htmlFor="set-apiKey-gemini">{t.set_apiKey}</label>
+            <input id="set-apiKey-gemini" type="password" value={s.apiKeys.gemini ?? ""}
               onChange={(e) => patch({ apiKeys: { ...s.apiKeys, gemini: e.target.value } })} />
           </div>
           <div className="field">
-            <label>{t.set_baseUrl}</label>
-            <input type="text" value={s.baseUrls.gemini ?? ""}
+            <label htmlFor="set-baseUrl-gemini">{t.set_baseUrl}</label>
+            <input id="set-baseUrl-gemini" type="text" value={s.baseUrls.gemini ?? ""}
               onChange={(e) => patch({ baseUrls: { ...s.baseUrls, gemini: e.target.value } })} />
           </div>
         </>
@@ -173,44 +107,44 @@ function SettingsPanel({ s, patch, t, skills, onAddSkills, onRemoveSkill }: {
     <>
       <h2 className="tooltitle">{t.settings}</h2>
       <div className="field">
-        <label>{t.set_provider}</label>
-        <select value={s.provider} onChange={(e) => patch({ provider: e.target.value as any })}>
+        <label htmlFor="set-provider">{t.set_provider}</label>
+        <select id="set-provider" value={s.provider} onChange={(e) => patch({ provider: e.target.value as any })}>
           {Object.values(PROVIDERS).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-          <option value="claude">Claude (claude.ai)</option>
+          <option value="claude">Claude (API)</option>
+          <option value="agent">{t.set_provider_agent}</option>
         </select>
       </div>
-      {s.provider === "claude" ? (
-        <ClaudeAuthFields s={s} patch={patch} t={t} />
+      {s.provider === "agent" ? (
+        <p className="hint">{t.set_agent_hint}</p>
       ) : s.provider === "gemini" ? (
         <GeminiAuthFields s={s} patch={patch} t={t} />
       ) : (
         <>
           <div className="field">
-            <label>{t.set_apiKey}</label>
-            <input type="password" value={s.apiKeys[s.provider] ?? ""}
+            <label htmlFor="set-apiKey">{t.set_apiKey}</label>
+            <input id="set-apiKey" type="password" value={s.apiKeys[s.provider] ?? ""}
               onChange={(e) => patch({ apiKeys: { ...s.apiKeys, [s.provider]: e.target.value } })} />
           </div>
           <div className="field">
-            <label>{t.set_baseUrl}</label>
-            <input type="text" value={s.baseUrls[s.provider] ?? ""}
+            <label htmlFor="set-baseUrl">{t.set_baseUrl}</label>
+            <input id="set-baseUrl" type="text" value={s.baseUrls[s.provider] ?? ""}
               onChange={(e) => patch({ baseUrls: { ...s.baseUrls, [s.provider]: e.target.value } })} />
           </div>
         </>
       )}
-      <label className="row" style={{ gap: 6 }}>
-        <input type="checkbox" checked={s.darkMode} onChange={(e) => patch({ darkMode: e.target.checked })} />
-        {t.set_dark}
-      </label>
+      {/* Dark mode lives in the header toggle only. Coding-agent mode: conventions
+          and skills come from the agent's plugin skill, so they're hidden here. */}
+      {s.provider !== "agent" && (<>
       <div className="field">
-        <label>{t.set_instructions}</label>
-        <textarea rows={6} value={s.buildInstructions} placeholder={t.set_instructions_ph}
+        <label htmlFor="set-instructions">{t.set_instructions}</label>
+        <textarea id="set-instructions" rows={6} value={s.buildInstructions} placeholder={t.set_instructions_ph}
           onChange={(e) => patch({ buildInstructions: e.target.value })} />
         <span className="hint">{t.set_instructions_hint}</span>
       </div>
       <div className="field">
-        <label>{t.set_skills}</label>
+        <label htmlFor="set-skills">{t.set_skills}</label>
         <span className="hint">{t.set_skills_hint}</span>
-        <input type="file" accept=".skill,.md,.markdown,.txt,.zip" multiple
+        <input id="set-skills" type="file" accept=".skill,.md,.markdown,.txt,.zip" multiple
           onChange={async (e) => {
             const files = Array.from(e.target.files || []);
             const parsed = await Promise.all(
@@ -229,12 +163,13 @@ function SettingsPanel({ s, patch, t, skills, onAddSkills, onRemoveSkill }: {
                   <strong>{sk.name}</strong>
                   <div className="hint">{sk.description || t.set_skills_nodesc}</div>
                 </div>
-                <button className="iconbtn" title={t.set_skills_remove} onClick={() => onRemoveSkill(i)}>✕</button>
+                <button className="iconbtn" aria-label={`${t.set_skills_remove}: ${sk.name}`} title={t.set_skills_remove} onClick={() => onRemoveSkill(i)}>✕</button>
               </li>
             ))}
           </ul>
         )}
       </div>
+      </>)}
     </>
   );
 }
@@ -245,7 +180,7 @@ export function Sidebar() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tables, setTables] = useState<Table[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
-  // Per-app Claude session state.
+  // Per-app Gemini session state.
   const [appId, setAppId] = useState<string | null>(null);
   const [appName, setAppName] = useState<string | null>(null);
   const [schemaState, setSchemaState] = useState<"idle" | "checking" | "ok" | "err">("idle");
@@ -253,6 +188,63 @@ export function Sidebar() {
   const lastAppIdRef = useRef<string | null>(null);
   // Lifted Ask AI chat history (survives tab switches).
   const [chatMsgs, setChatMsgs] = useState<import("../lib/prompts").ChatTurn[]>([]);
+
+  // Build box state lives here so the Build now button and the coding agent share it.
+  const [buildText, setBuildText] = useState("");
+  const [buildTables, setBuildTables] = useState<Table[]>([]);
+  const [lastBuild, setLastBuild] = useState<LastBuild | null>(null);
+  const [building, setBuilding] = useState(false);
+  const [staged, setStaged] = useState(false);
+  const [builtText, setBuiltText] = useState("");
+  const live = useRef({ buildText, buildTables, lastBuild, building });
+  live.current = { buildText, buildTables, lastBuild, building };
+  const buildLock = useRef(false);
+
+  const runBuild = useCallback(async (by: "user" | "agent"): Promise<FillResult[]> => {
+    if (buildLock.current) throw new Error("A build is already running.");
+    buildLock.current = true;
+    setBuilding(true);
+    try {
+      const text = live.current.buildText;
+      const fresh = await getTables().catch(() => [] as Table[]);
+      const check = checkBox(text, fresh.length ? fresh : live.current.buildTables);
+      const refusal = buildRefusal(text, check);
+      if (refusal) throw new Error(refusal);
+      if (!(await editorReady())) throw new Error("Open the AppSheet editor as the active Firefox tab, then try again.");
+      const results = await applyChangeset(check.validation!.normalized, Date.now());
+      const appId = (await getSchema().catch(() => null))?.appId ?? null;
+      setLastBuild({ appId, by, at: Date.now(), results });
+      setStaged(false);
+      setBuiltText(text);
+      return results;
+    } finally {
+      buildLock.current = false;
+      setBuilding(false);
+    }
+  }, []);
+
+  const [linkStatus, setLinkStatus] = useState<LinkStatus>("waiting");
+  const agent = s?.provider === "agent";
+  useEffect(() => {
+    if (!agent) return;
+    const deps: AgentDeps = {
+      getApp: () => getSchema().then(({ appId, appName }) => ({ appId, appName })),
+      getTables,
+      getAppObjects,
+      stage: (text, tbls) => {
+        setBuildText(text); setBuildTables(tbls); setStaged(true);
+        setSettingsOpen(false); setActive("build");
+        return checkBox(text, tbls);
+      },
+      runBuild: () => runBuild("agent"),
+      lastBuild: () => live.current.lastBuild,
+    };
+    return connectAgentLink({
+      version: browser.runtime.getManifest().version,
+      onStatus: setLinkStatus,
+      onCall: (tool, args) => handleCall(tool, args, deps),
+    });
+  }, [agent, runBuild]);
 
   useEffect(() => { getSkills().then(setSkills).catch(() => setSkills([])); }, []);
   const addSkills = (ns: Skill[]) => { setSkills((cur) => { const next = [...cur, ...ns]; saveSkills(next); return next; }); };
@@ -276,7 +268,7 @@ export function Sidebar() {
           .catch(() => setSchemaState("idle"));
       }
     }).catch(() => {});
-  }, [s?.provider, s?.claudeAuthMode, s?.geminiAuthMode]);
+  }, [s?.provider, s?.geminiAuthMode]);
 
   useEffect(() => {
     refreshTables();
@@ -296,7 +288,7 @@ export function Sidebar() {
     };
   }, [refreshTables]);
 
-  // Link this app to Claude: find/create a dedicated conversation, send schema.
+  // Link this app to Gemini: find/create a dedicated conversation, send schema.
   const checkSchema = useCallback(async () => {
     setSchemaState("checking");
     setSchemaErr("");
@@ -333,9 +325,13 @@ export function Sidebar() {
   // Sign-in modes need no key — what's missing there is Link, so the tabs'
   // "needKey" notice says that instead.
   const t = isSession ? { ...dict(s.lang), needKey: dict(s.lang).needSchema } : dict(s.lang);
-  const hasKey = isSession ? schemaState === "ok" : !!s.apiKeys[s.provider]?.trim();
-  const Active = TABS.find((x) => x.id === active)!.C;
-  const showChat = active === "ask" && !settingsOpen;
+  const activeId = visibleTabIds(s.provider).includes(active) ? active : "build";
+  const hasKey = agent ? true : isSession ? schemaState === "ok" : !!s.apiKeys[s.provider]?.trim();
+  const Active = TABS.find((x) => x.id === activeId)!.C;
+  const showChat = activeId === "ask" && !settingsOpen;
+
+  const schemaKind = schemaState === "ok" ? "ok" : schemaState === "err" ? "err" : schemaState === "checking" ? "pending" : "idle";
+  const schemaText = schemaState === "ok" ? t.hdr_linked : schemaState === "checking" ? t.set_status_checking : t.hdr_not_linked;
 
   return (
     <div className="app">
@@ -348,34 +344,35 @@ export function Sidebar() {
         </div>
         {isSession && (
           <button
-            className={`schema-btn schema-${schemaState}`}
+            className="schema-btn"
             title={schemaState === "err" ? schemaErr : t.hdr_schema_title}
             disabled={schemaState === "checking"}
             onClick={checkSchema}
           >
-            {schemaState === "checking" ? "…" : t.hdr_schema}
+            {t.hdr_schema} · <StatusLine kind={schemaKind} text={schemaText} />
           </button>
         )}
-        <button className="iconbtn" title={t.theme} onClick={() => patch({ darkMode: !s.darkMode })}>
-          {s.darkMode ? "☀" : "☾"}
+        <button className="iconbtn" aria-label={t.theme} title={t.theme} onClick={() => patch({ darkMode: !s.darkMode })}>
+          <span aria-hidden="true">{s.darkMode ? "☀" : "☾"}</span>
         </button>
-        <button className="iconbtn" title={t.settings} aria-pressed={settingsOpen}
-          onClick={() => setSettingsOpen((o) => !o)}>⚙</button>
+        <button className="iconbtn" aria-label={t.settings} title={t.settings} aria-pressed={settingsOpen}
+          onClick={() => setSettingsOpen((o) => !o)}><span aria-hidden="true">⚙</span></button>
       </header>
 
       {isSession && schemaState === "err" ? (
         <div className="app-strip err">{schemaErr}</div>
       ) : isSession && appName && (
         <div className="app-strip" title={appId ?? ""}>
-          {schemaState === "ok" ? "✓ " : ""}{appName}
+          {appName}
         </div>
       )}
 
-      <nav className="tabs">
-        {TABS.map((tab) => (
+      <nav className="tabs" aria-label={t.settings}>
+        {TABS.filter((x) => visibleTabIds(s.provider).includes(x.id)).map((tab) => (
           <button
             key={tab.id}
-            className={`tab ${!settingsOpen && active === tab.id ? "active" : ""}`}
+            className={`tab ${!settingsOpen && activeId === tab.id ? "active" : ""}`}
+            aria-current={!settingsOpen && activeId === tab.id ? "page" : undefined}
             onClick={() => { setSettingsOpen(false); setActive(tab.id); refreshTables(); }}
           >
             {t[tab.label]}
@@ -388,7 +385,10 @@ export function Sidebar() {
       ) : showChat ? (
         <AskAI t={t} lang={s.lang} hasKey={hasKey} tables={tables} chatMsgs={chatMsgs} setChatMsgs={setChatMsgs} />
       ) : (
-        <main className="body"><Active t={t} lang={s.lang} hasKey={hasKey} tables={tables} instructions={s.buildInstructions} skills={skills} provider={s.provider} /></main>
+        <main className={`body ${activeId === "build" ? "body-build" : ""}`}><Active t={t} lang={s.lang} hasKey={hasKey} tables={tables} instructions={s.buildInstructions} skills={skills}
+          box={{ text: buildText, setText: setBuildText, tables: buildTables, setTables: setBuildTables }}
+          lastBuild={builtText === buildText ? lastBuild : null} building={building} staged={staged} clearStaged={() => setStaged(false)}
+          onBuild={async () => { await runBuild("user"); }} agentMode={agent} linkStatus={linkStatus} /></main>
       )}
 
       <footer className="footer">{t.footer}</footer>
