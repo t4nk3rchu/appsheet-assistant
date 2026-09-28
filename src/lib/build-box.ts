@@ -3,18 +3,22 @@
 import { validateChangeset, type ValidationResult, type FillResult } from "./changeset";
 import type { Table } from "./tables";
 
-export interface BoxCheck { parseErr: boolean; validation: ValidationResult | null }
+export interface BoxCheck { parseErr: boolean; parseErrDetail?: string; validation: ValidationResult | null }
 
 export interface LastBuild { appId: string | null; by: "user" | "agent"; at: number; results: FillResult[] }
 
-/** Parse the box (tolerating ```json fences / surrounding prose) and validate it. */
+/** Parse the box (tolerating ```json fences / surrounding prose) and validate it.
+ *  On a parse failure, parseErrDetail carries JSON.parse's own message (why/where
+ *  it gave up) for the message bar's detail line — see src/sidebar/tabs.tsx. */
 export function checkBox(text: string, tables: Table[]): BoxCheck {
   if (!text.trim()) return { parseErr: false, validation: null };
   let raw = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
   const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
   if (a >= 0 && b > a) raw = raw.slice(a, b + 1);
   let parsed: any;
-  try { parsed = JSON.parse(raw); } catch { return { parseErr: true, validation: null }; }
+  try { parsed = JSON.parse(raw); } catch (e: any) {
+    return { parseErr: true, parseErrDetail: String(e?.message ?? e), validation: null };
+  }
   return { parseErr: false, validation: validateChangeset(tables, parsed?.changes) };
 }
 

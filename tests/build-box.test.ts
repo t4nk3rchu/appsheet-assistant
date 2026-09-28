@@ -16,6 +16,11 @@ describe("checkBox", () => {
   it("invalid JSON is a parse error", () => {
     expect(checkBox("{ nope", tables).parseErr).toBe(true);
   });
+  it("a parse error carries JSON.parse's own why/where message", () => {
+    const r = checkBox("{ nope", tables);
+    expect(r.parseErrDetail).toBeTruthy();
+    expect(typeof r.parseErrDetail).toBe("string");
+  });
 });
 
 describe("buildRefusal", () => {

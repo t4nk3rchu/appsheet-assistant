@@ -157,4 +157,30 @@ describe("describeChange", () => {
     expect(() => describeChange({ op: "not_a_real_op" } as any, en)).not.toThrow();
     expect(() => describeChange(null as any, en)).not.toThrow();
   });
+
+  // ---- jargon tags (src/lib/jargon.ts) — which glossary terms a change
+  // names, for the board's per-row jargon-help triggers (src/sidebar/kit.tsx).
+  describe("jargon", () => {
+    it("set_column: tags each present expr/switch field that's in the glossary", () => {
+      const ch: Change = { op: "set_column", table: "T", column: "c", validIf: "true", showIf: "true" };
+      expect(describeChange(ch, en).jargon.sort()).toEqual(["showIf", "validIf"]);
+    });
+    it("set_column: suggestedValues/displayName/resetIf aren't glossary terms", () => {
+      const ch: Change = { op: "set_column", table: "T", column: "c", suggestedValues: "x", displayName: "y", resetIf: "true" } as any;
+      expect(describeChange(ch, en).jargon).toEqual([]);
+    });
+    it("set_table: dataFilter tags securityFilter", () => {
+      const ch: Change = { op: "set_table", table: "T", dataFilter: "x" };
+      expect(describeChange(ch, en).jargon).toEqual(["securityFilter"]);
+    });
+    it("add_virtual_column / add_slice / add_format_rule / add_bot each tag their own term", () => {
+      expect(describeChange({ op: "add_virtual_column", table: "T", name: "v", type: "Text" }, en).jargon).toEqual(["virtualColumn"]);
+      expect(describeChange({ op: "add_slice", name: "S", table: "T" }, en).jargon).toEqual(["slice"]);
+      expect(describeChange({ op: "add_format_rule", table: "T", name: "R" }, en).jargon).toEqual(["formatRule"]);
+      expect(describeChange({ op: "add_bot", name: "B", table: "T", steps: [] }, en).jargon).toEqual(["bot"]);
+    });
+    it("an op with no glossary terms tags nothing", () => {
+      expect(describeChange({ op: "add_view", name: "V", viewType: "deck" }, en).jargon).toEqual([]);
+    });
+  });
 });
