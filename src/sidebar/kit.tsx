@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Dict } from "./i18n";
 import type { Ctx } from "../lib/prompts";
 import type { Table } from "../lib/appsheet";
+import { JARGON, USED_AS_JARGON, type JargonKey } from "../lib/jargon";
 
 // AppSheet field slots an expression can fill — where the formula goes.
 // These are AppSheet's own technical names, kept untranslated.
@@ -88,7 +89,7 @@ export function ContextFields({ ctx, set, t, tables }: { ctx: Ctx; set: (c: Ctx)
           </select>
         </div>
         <div className="field">
-          <label htmlFor="ctx-usedas">{t.ctx_usedAs}</label>
+          <label htmlFor="ctx-usedas">{t.ctx_usedAs} <UsedAsHelp t={t} /></label>
           <select id="ctx-usedas" value={ctx.usedAs ?? ""} onChange={(e) => set({ ...ctx, usedAs: e.target.value })}>
             <option value="">{t.ctx_pick}</option>
             {USED_AS.map((u) => <option key={u} value={u}>{u}</option>)}
@@ -97,6 +98,47 @@ export function ContextFields({ ctx, set, t, tables }: { ctx: Ctx; set: (c: Ctx)
         </div>
       </div>
     </details>
+  );
+}
+
+/* ---------- jargon help ----------
+   Short, translated one-line definitions for AppSheet's own terms (see
+   src/lib/jargon.ts), reachable by mouse hover AND keyboard focus, always
+   present for assistive tech (aria-describedby; only visually hidden via
+   opacity, never `display`/`visibility`, so it's still announced). The
+   AppSheet name itself is never translated — only the definition is. */
+export function TermHelp({ term, t }: { term: JargonKey; t: Dict }) {
+  const info = JARGON[term];
+  const tipId = `jargon-${term}`;
+  return (
+    <span className="term-help">
+      <button type="button" className="term-help-btn" aria-describedby={tipId}>
+        {info.name} <span aria-hidden="true">ⓘ</span>
+      </button>
+      <span role="tooltip" id={tipId} className="term-help-tip">{t[info.defKey]}</span>
+    </span>
+  );
+}
+
+/** One glossary trigger next to the "Used as" field, covering every term that
+ *  field's options name (App formula, Initial value, Valid_if, Show_if,
+ *  Editable_if, Required_if, Security filter) — a single <select>'s <option>s
+ *  can't each carry their own hover/focus trigger. */
+export function UsedAsHelp({ t }: { t: Dict }) {
+  const tipId = "usedas-help-tip";
+  return (
+    <span className="term-help usedas-help">
+      <button type="button" className="term-help-btn" aria-describedby={tipId} aria-label={t.jargon_usedAs_label}>
+        <span aria-hidden="true">ⓘ</span>
+      </button>
+      <span role="tooltip" id={tipId} className="term-help-tip usedas-tip">
+        <dl>
+          {USED_AS_JARGON.map((k) => (
+            <div key={k}><dt>{JARGON[k].name}</dt><dd>{t[JARGON[k].defKey]}</dd></div>
+          ))}
+        </dl>
+      </span>
+    </span>
   );
 }
 

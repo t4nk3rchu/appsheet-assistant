@@ -64,7 +64,6 @@ const en: Dict = {
   build_chip1: "Sum a money column",
   build_chip2: "Group a view by date",
   build_chip3: "Confirm before delete",
-  build_chip4: "Fix a broken expression",
   build_recent: "Recent requests",
   build_staged: "Staged by your coding agent — review the board, then Build now.",
   build_agentEmpty: "Ask your coding agent for a change — it will appear here to review.",
@@ -72,6 +71,13 @@ const en: Dict = {
   agent_waiting: "Waiting for your coding agent — keep this sidebar open",
   build_safetyInfo: "Nothing is saved automatically — review the board, then Build now.",
   build_buildAgain: "Build again",
+  build_retryFailed: "Retry failed only",
+  build_recentTag: "Recent",
+  build_removeLabel: "Remove change {n}: {desc}",
+  build_remove: "Remove",
+  build_editLabel: "Edit change {n}: {desc}",
+  build_edit: "Edit",
+  build_editPrefix: "Change: {desc} — ",
 
   // ---- board row descriptions (src/lib/describe-change.ts) ----
   desc_change_column: "Change column {column}",
@@ -108,6 +114,7 @@ const en: Dict = {
   board_col_change: "Change",
   board_col_where: "Where",
   board_col_status: "Status",
+  board_col_actions: "Actions",
   board_empty: "Describe a change above, then Generate — the board fills in here.",
   board_status_queued: "Queued",
   board_status_problem: "Problem",
@@ -115,6 +122,21 @@ const en: Dict = {
   board_status_done: "Done",
   board_status_warning: "Warning",
   board_status_failed: "Failed",
+
+  // ---- jargon help: one-line definitions for AppSheet's own terms (src/lib/jargon.ts).
+  // The term name itself is never translated — only the definition below is.
+  jargon_usedAs_label: "Term definitions",
+  jargon_validIf: "A per-row condition the value must satisfy to save.",
+  jargon_showIf: "A condition that shows or hides this field on the form.",
+  jargon_editableIf: "A condition that allows editing this field.",
+  jargon_requireIf: "A condition that makes this field mandatory.",
+  jargon_securityFilter: "Restricts which rows a user can see, checked per row.",
+  jargon_appFormula: "A computed expression that overrides what the user types.",
+  jargon_initialValue: "The expression used to pre-fill this field on a new row.",
+  jargon_slice: "A saved, reusable subset of a table's rows and/or columns.",
+  jargon_formatRule: "A conditional style (color, icon) applied to matching rows.",
+  jargon_virtualColumn: "A read-only column computed by an expression, not stored.",
+  jargon_bot: "An automation that runs steps on an event or a schedule.",
 
   // ---- Expression tab (Formula / Explain / Fix modes) ----
   expr_mode_write: "Write",
@@ -262,7 +284,6 @@ const vi: Dict = {
   build_chip1: "Tính tổng cột tiền",
   build_chip2: "Gom view theo ngày",
   build_chip3: "Xác nhận trước khi xoá",
-  build_chip4: "Sửa expression bị lỗi",
   build_recent: "Yêu cầu gần đây",
   build_staged: "Được coding agent đưa vào — kiểm tra bảng rồi bấm Dựng ngay.",
   build_agentEmpty: "Nhờ coding agent tạo thay đổi — thay đổi sẽ hiện ở đây để bạn kiểm tra.",
@@ -270,6 +291,13 @@ const vi: Dict = {
   agent_waiting: "Đang chờ coding agent — giữ sidebar này mở",
   build_safetyInfo: "Không có gì được lưu tự động — kiểm tra bảng rồi bấm Dựng ngay.",
   build_buildAgain: "Dựng lại",
+  build_retryFailed: "Chỉ dựng lại phần lỗi",
+  build_recentTag: "Gần đây",
+  build_removeLabel: "Xoá thay đổi {n}: {desc}",
+  build_remove: "Xoá",
+  build_editLabel: "Sửa thay đổi {n}: {desc}",
+  build_edit: "Sửa",
+  build_editPrefix: "Thay đổi: {desc} — ",
 
   // ---- board row descriptions (src/lib/describe-change.ts) ----
   desc_change_column: "Sửa cột {column}",
@@ -306,6 +334,7 @@ const vi: Dict = {
   board_col_change: "Thay đổi",
   board_col_where: "Ở đâu",
   board_col_status: "Trạng thái",
+  board_col_actions: "Thao tác",
   board_empty: "Mô tả thay đổi ở trên rồi bấm Tạo — bảng sẽ hiện ở đây.",
   board_status_queued: "Đang chờ",
   board_status_problem: "Vấn đề",
@@ -313,6 +342,21 @@ const vi: Dict = {
   board_status_done: "Xong",
   board_status_warning: "Cảnh báo",
   board_status_failed: "Thất bại",
+
+  // ---- jargon help: định nghĩa một dòng cho thuật ngữ AppSheet (src/lib/jargon.ts).
+  // Tên thuật ngữ không dịch — chỉ dịch phần định nghĩa bên dưới.
+  jargon_usedAs_label: "Định nghĩa thuật ngữ",
+  jargon_validIf: "Điều kiện mỗi dòng phải thoả thì mới lưu được.",
+  jargon_showIf: "Điều kiện hiện hoặc ẩn trường này trên form.",
+  jargon_editableIf: "Điều kiện cho phép sửa trường này.",
+  jargon_requireIf: "Điều kiện khiến trường này bắt buộc phải nhập.",
+  jargon_securityFilter: "Giới hạn những dòng người dùng được xem, xét theo từng dòng.",
+  jargon_appFormula: "Công thức tính sẵn, ghi đè giá trị người dùng nhập.",
+  jargon_initialValue: "Công thức điền sẵn giá trị khi tạo dòng mới.",
+  jargon_slice: "Một tập con đã lưu của các dòng/cột trong bảng, dùng lại được.",
+  jargon_formatRule: "Quy tắc định dạng (màu, icon) áp cho các dòng khớp điều kiện.",
+  jargon_virtualColumn: "Cột chỉ đọc, được tính bằng công thức, không lưu trữ.",
+  jargon_bot: "Automation chạy các bước khi có sự kiện hoặc theo lịch.",
 
   // ---- Expression tab (Formula / Explain / Fix modes) ----
   expr_mode_write: "Viết",

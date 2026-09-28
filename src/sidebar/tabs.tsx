@@ -3,13 +3,15 @@
 // live app (and only via an explicit Build now, after backing up the schema).
 import { useState, useRef, useEffect } from "react";
 import type { Dict } from "./i18n";
-import { useCompletion, ResultCard, ContextFields, MessageBar, errorMsg, mapError, type Msg } from "./kit";
+import { useCompletion, ResultCard, ContextFields, MessageBar, errorMsg, mapError, TermHelp, type Msg } from "./kit";
 import { Markdown } from "./Markdown";
 import { runGen } from "../lib/claude-gen";
 import { getTables, applyTypes, type Table } from "../lib/appsheet";
 import { type FillResult, type Issue } from "../lib/changeset";
 import { describeChange } from "../lib/describe-change";
+import type { JargonKey } from "../lib/jargon";
 import { checkBox, buildRefusal, type LastBuild } from "../lib/build-box";
+import { parseRawChanges, removeChangeAt, changesetFromIndices } from "../lib/edit-box";
 import { getRecentPrompts, addRecentPrompt } from "../lib/storage";
 import {
   changesetPrompt, formulaPrompt, explainPrompt, fixPrompt, typesPrompt, askPrompt,
@@ -41,22 +43,13 @@ interface TabProps {
 
 const emptyCtx: Ctx = { table: "", column: "", usedAs: "" };
 
-/* ---------- board helpers ---------- */
+// Fills "{key}" placeholders in a translated template string — same tiny
+// helper describe-change.ts uses, kept local here to avoid exporting it
+// across a module boundary for one-line templates (aria-labels, chip text).
+const fillTpl = (tpl: string, vals: Record<string, string | number>): string =>
+  Object.entries(vals).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, String(v)), tpl);
 
-// Tolerant JSON read of the raw `changes` array — independent of validation so
-// the board can show a row (and a reason) for entries validation drops.
-function parseRawChanges(text: string): any[] {
-  if (!text.trim()) return [];
-  let raw = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
-  const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
-  if (a >= 0 && b > a) raw = raw.slice(a, b + 1);
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed?.changes) ? parsed.changes : [];
-  } catch {
-    return [];
-  }
-}
+/* ---------- board helpers ---------- */
 
 // Per-character flip: a full status-text change gives every character a new
 // React key, so the CSS mount animation (see .flap-char in ui.css) replays —
@@ -73,9 +66,18 @@ function FlapWord({ text, className = "" }: { text: string; className?: string }
   );
 }
 
-interface BoardRow { key: string; n: number; change: string; where: string; status: string; kind: "queued" | "problem" | "ok" | "warn" | "err"; detail?: string }
+interface BoardRow {
+  key: string; n: number; change: string; where: string; status: string;
+  kind: "queued" | "problem" | "ok" | "warn" | "err"; detail?: string; jargon?: JargonKey[];
+}
 
-function Board({ t, rows, notSaved }: { t: Dict; rows: BoardRow[]; notSaved: boolean }) {
+function Board({ t, rows, notSaved, onRemove, onEdit }: {
+  t: Dict; rows: BoardRow[]; notSaved: boolean;
+  // Row actions — only offered for the pre-build queue (see BuildApp): a
+  // built board (after a Build now/again) never gets these.
+  onRemove?: (n: number) => void; onEdit?: (n: number) => void;
+}) {
+  const editable = !!(onRemove || onEdit);
   if (!rows.length) {
     return (
       <table className="board board-ghost" aria-label={t.tab_build}>
@@ -105,25 +107,49 @@ function Board({ t, rows, notSaved }: { t: Dict; rows: BoardRow[]; notSaved: boo
           <th scope="col">{t.board_col_change}</th>
           <th scope="col" className="board-col-where">{t.board_col_where}</th>
           <th scope="col">{t.board_col_status}</th>
+          {editable && <th scope="col" className="sr-only">{t.board_col_actions}</th>}
         </tr>
       </thead>
       <tbody>
         {rows.map((r) => (
           <tr key={r.key} className={`board-row board-row-${r.kind}`}>
             <td>{r.n}</td>
-            <td className="board-change" title={r.change}>{r.change}</td>
+            <td className="board-change" title={r.change}>
+              <span className="board-change-text">{r.change}</span>
+              {!!r.jargon?.length && (
+                <span className="board-jargon" role="group" aria-label={t.jargon_usedAs_label}>
+                  {r.jargon.map((k) => <TermHelp key={k} term={k} t={t} />)}
+                </span>
+              )}
+            </td>
             <td className="board-col-where" title={r.where}>{r.where}</td>
             <td title={r.detail}>
               <FlapWord text={r.status} className={`is-${r.kind}`} />
               {r.detail && <span className="board-detail">{r.detail}</span>}
             </td>
+            {editable && (
+              <td className="board-actions">
+                {onEdit && (
+                  <button type="button" className="board-btn" onClick={() => onEdit(r.n)}
+                    aria-label={fillTpl(t.build_editLabel, { n: r.n, desc: r.change })}>
+                    {t.build_edit}
+                  </button>
+                )}
+                {onRemove && (
+                  <button type="button" className="board-btn board-btn-remove" onClick={() => onRemove(r.n)}
+                    aria-label={fillTpl(t.build_removeLabel, { n: r.n, desc: r.change })}>
+                    ✕
+                  </button>
+                )}
+              </td>
+            )}
           </tr>
         ))}
       </tbody>
       {notSaved && (
         <tfoot>
           <tr>
-            <td colSpan={4} className="board-notsaved">{t.build_saveReminder}</td>
+            <td colSpan={editable ? 5 : 4} className="board-notsaved">{t.build_saveReminder}</td>
           </tr>
         </tfoot>
       )}
@@ -142,11 +168,12 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
   const [err, setErr] = useState<unknown>(null);
   const [showJson, setShowJson] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
+  const [pendingRetry, setPendingRetry] = useState(false);
   const askRef = useRef<HTMLTextAreaElement>(null);
-  const chips = [t.build_chip1, t.build_chip2, t.build_chip3, t.build_chip4];
+  const chips = [t.build_chip1, t.build_chip2, t.build_chip3];
   const text = box!.text;
   const useTables = box!.tables.length ? box!.tables : tables;
-  const { parseErr, validation } = checkBox(text, useTables);
+  const { parseErr, parseErrDetail, validation } = checkBox(text, useTables);
   const edit = (v: string) => { box!.setText(v); clearStaged?.(); };
 
   useEffect(() => { getRecentPrompts().then(setRecent).catch(() => {}); }, []);
@@ -190,7 +217,7 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
   }
 
   // ---- board rows ----
-  const rawChanges = parseRawChanges(text);
+  const rawChanges = parseRawChanges(text) ?? [];
   const issuesByIndex = new Map<number, Issue[]>();
   (validation?.issues ?? []).forEach((iss) => {
     if (iss.index < 0) return;
@@ -198,6 +225,7 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
   });
   let rows: BoardRow[] = [];
   let notSaved = false;
+  let failedIndices: number[] = [];
   if (lastBuild) {
     // The board always lists the user's own change, never the autofill
     // engine's internal label — map each result back to its change by index
@@ -214,9 +242,11 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
         status: r.level === "ok" ? t.board_status_done : r.level === "warn" ? t.board_status_warning : t.board_status_failed,
         kind: r.level === "ok" ? "ok" : r.level === "warn" ? "warn" : "err",
         detail: r.detail,
+        jargon: desc.jargon,
       };
     });
     notSaved = rows.length > 0;
+    failedIndices = lastBuild.results.filter((r) => r.level === "error").map((r) => r.index);
   } else if (building) {
     const n = validation?.normalized.length ?? rawChanges.length;
     rows = [{ key: "building", n: 1, change: `${t.board_status_building} ${n}`, where: "—", status: t.board_status_building, kind: "queued" }];
@@ -232,6 +262,7 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
         where: desc.where,
         status: problem ? `${t.board_status_problem}: ${problem}` : t.board_status_queued,
         kind: problem ? "problem" : "queued",
+        jargon: desc.jargon,
       };
     });
   }
@@ -239,14 +270,45 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
   const refusal = !building && !lastBuild && !parseErr && text.trim() ? buildRefusal(text, { parseErr, validation }) : null;
   const actionLabel = building ? t.build_applying : lastBuild ? t.build_buildAgain : `${t.build_apply} (${n})`;
   const actionDisabled = building || (!lastBuild && (n === 0 || !!refusal));
+  const canRetryFailed = !!lastBuild && !building && failedIndices.length > 0;
   const showChips = !agentMode && (askFocused || !ask.trim());
+
+  // Row edits — go through the same box the AI fills, never a separate path:
+  // Remove rewrites the box's JSON without that entry; Edit seeds the request
+  // box with the change's own description and focuses it. Neither is offered
+  // once the board shows a built result (see Board's `editable`).
+  const canEditRows = !lastBuild && !building;
+  const removeRow = canEditRows ? (rowN: number) => edit(removeChangeAt(text, rowN - 1)) : undefined;
+  const editRow = canEditRows && !agentMode
+    ? (rowN: number) => {
+        const r = rows.find((x) => x.n === rowN);
+        setAsk(fillTpl(t.build_editPrefix, { desc: r?.change ?? "" }));
+        clearStaged?.();
+        askRef.current?.focus();
+      }
+    : undefined;
+
+  // "Retry failed only": stage a changeset of just the failed rows into the
+  // same box, then run the same build path once the box has actually picked
+  // up that text (the effect below) — no separate build logic.
+  function retryFailedOnly() {
+    const normalized = validation?.normalized ?? [];
+    edit(changesetFromIndices(normalized, failedIndices));
+    setPendingRetry(true);
+  }
+  useEffect(() => {
+    if (!pendingRetry) return;
+    setPendingRetry(false);
+    build();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, pendingRetry]);
 
   return (
     <>
       <h2 className="tooltitle">{t.tab_build}</h2>
       <MessageBar t={t} msgs={[
         errorMsg(err, t),
-        parseErr && { kind: "error", text: t.build_parseErr },
+        parseErr && { kind: "error", text: t.build_parseErr, detail: parseErrDetail },
         !agentMode && !hasKey && { kind: "warn", text: t.needKey },
         agentMode && (linkStatus === "connected"
           ? { kind: "ok", text: t.agent_connected }
@@ -277,15 +339,19 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
           <span className="hint">{t.build_ctrlHint}</span>
           {showChips && (
             <div className="chips chips-scroll" role="group" aria-label={t.build_recent} onMouseDown={(e) => e.preventDefault()}>
-              {recent.map((p) => <button key={`r-${p}`} className="chip chip-recent" onClick={() => setAsk(p)} title={p}>{"↺ "}{p}</button>)}
-              {chips.map((ch) => <button key={ch} className="chip" onClick={() => setAsk(ch)}>{ch}</button>)}
+              {recent.slice(0, 2).map((p) => (
+                <button key={`r-${p}`} className="chip chip-recent" onClick={() => setAsk(p)} title={p}>
+                  <span className="chip-tag">{t.build_recentTag}</span>{p}
+                </button>
+              ))}
+              {chips.slice(0, 3).map((ch) => <button key={ch} className="chip" onClick={() => setAsk(ch)}>{ch}</button>)}
             </div>
           )}
         </div>
       )}
 
       <div className="build-scroll">
-        <Board t={t} rows={rows} notSaved={notSaved} />
+        <Board t={t} rows={rows} notSaved={notSaved} onRemove={removeRow} onEdit={editRow} />
         {rows.length === 0 && !building && <p className="hint">{t.board_empty}</p>}
         {!lastBuild && validation && n === 0 && rawChanges.length === 0 && text.trim() && (
           <p className="hint">{t.build_noChanges}</p>
@@ -309,6 +375,11 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
       </div>
 
       <div className="build-actionbar">
+        {canRetryFailed && (
+          <button className="btn" disabled={building} onClick={retryFailedOnly}>
+            {t.build_retryFailed}
+          </button>
+        )}
         <button className="btn btn-primary" disabled={actionDisabled} onClick={build}>
           {actionLabel}
         </button>
