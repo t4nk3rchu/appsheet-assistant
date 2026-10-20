@@ -1,4 +1,4 @@
-# Push a tag like v1.3.0 → builds the Firefox zip, attaches it to a GitHub Release, submits to AMO.
+# Push a tag like v1.4.1 → builds, signs via AMO (unlisted), attaches the signed .xpi + updates.json to a GitHub Release.
 name: Release
 
 on:
@@ -23,36 +23,38 @@ jobs:
       - run: npm test
       - run: npx tsc --noEmit
 
-      # Zip from inside dist/ so manifest.json sits at the zip root (required to install).
-      # AMO submission is optional: runs only when the AMO secrets are set (Settings → Secrets → Actions).
+      # Self-distribution: Mozilla signs the build on the UNLISTED channel (automatic, no
+      # public AMO page) and we host the signed .xpi + updates.json on the GitHub Release.
       # web-ext reads WEB_EXT_API_KEY / WEB_EXT_API_SECRET from the environment.
-      - name: Build zip (+ submit to AMO)
+      - name: Build, sign (unlisted) and write updates.json
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: |
+          if [ -z "$WEB_EXT_API_KEY" ]; then
+            echo "::error::AMO_JWT_ISSUER / AMO_JWT_SECRET not visible to this run — can't sign, so there is nothing installable to release"
+            exit 1
+          fi
           npm run build:firefox
           version=$(node -p "require('./dist/manifest.json').version")
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match manifest version $version"
             exit 1
           fi
+          # Unlisted signing waits for Mozilla's automatic check (usually minutes); AMO wants
+          # readable source because dist/ is bundled.
+          git archive --format=zip -o "$RUNNER_TEMP/source.zip" HEAD
+          npx web-ext sign -s dist -a "$RUNNER_TEMP/signed" --channel unlisted             --upload-source-code "$RUNNER_TEMP/source.zip"
           mkdir -p release
-          (cd dist && zip -qr "../release/appsheet-copilot-$version-firefox.zip" .)
-          if [ -n "$WEB_EXT_API_KEY" ]; then
-            # Listed = new version on the public AMO page (users auto-update after review).
-            # Timeout 0: submit and exit; review can take hours/days, don't hold the runner.
-            # AMO wants readable source because dist/ is bundled.
-            git archive --format=zip -o "$RUNNER_TEMP/source.zip" HEAD
-            npx web-ext sign -s dist -a "$RUNNER_TEMP/signed" --channel listed \
-              --approval-timeout 0 --upload-source-code "$RUNNER_TEMP/source.zip"
-            echo "::notice::Submitted Firefox $version to AMO — check the Developer Hub for review status"
-          else
-            echo "::warning::AMO_JWT_ISSUER / AMO_JWT_SECRET not visible to this run — skipped AMO submission"
-          fi
+          mv "$RUNNER_TEMP"/signed/*.xpi "release/appsheet-copilot-$version.xpi"
+          node -e '
+            const [v, id, repo] = process.argv.slice(1);
+            const link = `https://github.com/${repo}/releases/download/v${v}/appsheet-copilot-${v}.xpi`;
+            console.log(JSON.stringify({ addons: { [id]: { updates: [{ version: v, update_link: link }] } } }, null, 2));
+          ' "$version" "$(node -p "require('./dist/manifest.json').browser_specific_settings.gecko.id")" "$GITHUB_REPOSITORY" > release/updates.json
           ls -l release
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" release/*.zip --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" release/* --title "$GITHUB_REF_NAME" --generate-notes

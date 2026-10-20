@@ -69,6 +69,9 @@ export function buildManifest(target: Target) {
         // and Android (142+); also >= 128 that world:"MAIN" needs.
         id: "appsheet-copilot@gimasys.com",
         strict_min_version: "142.0",
+        // Self-hosted updates (unlisted AMO signing): Firefox polls this file; each
+        // release attaches an updates.json for itself, so "latest" is always current.
+        update_url: "https://github.com/t4nk3rchu/appsheet-assistant/releases/latest/download/updates.json",
         // Data-collection disclosure. The AI-generation feature (optional)
         // transmits the open app's structure + your prompt to the AI provider you
         // configure, OR to your own logged-in Gemini Gem session. Everything else
