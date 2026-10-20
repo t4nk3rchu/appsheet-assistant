@@ -18,6 +18,12 @@ describe("buildManifest", () => {
     expect(m.content_security_policy.extension_pages).toContain("script-src 'self'");
     expect(m.content_security_policy.extension_pages).not.toContain("upgrade-insecure-requests");
   });
+  it("firefox self-update URL points at the latest GitHub Release's updates.json", () => {
+    const m = buildManifest("firefox") as any;
+    expect(m.browser_specific_settings.gecko.update_url).toBe(
+      "https://github.com/t4nk3rchu/appsheet-assistant/releases/latest/download/updates.json",
+    );
+  });
   it("chrome target uses service_worker, no gecko settings", () => {
     const m = buildManifest("chrome") as any;
     expect(m.background.service_worker).toBe("src/background/index.ts");

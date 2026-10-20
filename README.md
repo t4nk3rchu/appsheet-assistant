@@ -14,8 +14,14 @@ answer AppSheet questions.
 
 ## Install
 
-Install from **[addons.mozilla.org](https://addons.mozilla.org/en-US/firefox/addon/appsheet-copilot/)**.
-Requires Firefox 142 or newer. Updates install automatically.
+Download **`appsheet-copilot-<version>.xpi`** from the
+[latest release](https://github.com/t4nk3rchu/appsheet-assistant/releases/latest) and open
+it in Firefox (click the file, or drag it onto a Firefox window), then click **Add**.
+Requires Firefox 142 or newer. The file is signed by Mozilla, so it stays installed and
+Firefox checks this repository for updates on its own.
+
+Already installed it from addons.mozilla.org? Open the new `.xpi` the same way; it replaces
+the old copy and keeps your settings.
 
 Open the assistant with the **toolbar icon** or **Alt+A**. It opens as a sidebar.
 

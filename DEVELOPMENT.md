@@ -92,17 +92,21 @@ close every agent session so no old helper keeps the port. The helper's own test
    git tag v1.3.1 && git push origin v1.3.1
    ```
 
-[`.github/workflows/release.yml`](./.github/workflows/release.yml) then runs the tests,
-builds, fails if the tag doesn't match the built manifest version, and attaches
-`appsheet-copilot-<version>-firefox.zip` to a GitHub Release.
+The add-on is **self-distributed**: it is not listed on addons.mozilla.org (the AMO page is
+invisible), but Firefox only installs Mozilla-signed add-ons, so each release is signed on
+AMO's **unlisted** channel.
 
-If the repository secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` are set (from
-https://addons.mozilla.org/developers/addon/api/key/, on an account that owns the
-add-on), it also submits the Firefox build as a new version of the public AMO listing,
-with the source code attached for review. It doesn't wait for review; the version goes
-live, and users auto-update, once Mozilla approves it. AMO accepts each version number
-once, so never re-tag a version — bump it instead. The listing's description and
-privacy text are edited by hand in the AMO Developer Hub.
+[`.github/workflows/release.yml`](./.github/workflows/release.yml) runs the tests, builds,
+fails if the tag doesn't match the built manifest version, has Mozilla sign the build
+(automatic, usually minutes; needs the repository secrets `AMO_JWT_ISSUER` and
+`AMO_JWT_SECRET` from https://addons.mozilla.org/developers/addon/api/key/ on the account
+that owns the add-on), and attaches `appsheet-copilot-<version>.xpi` plus an
+`updates.json` to the GitHub Release. The release fails if the secrets are missing.
+
+Updates: `src/manifest.ts` sets `gecko.update_url` to
+`…/releases/latest/download/updates.json`. Firefox polls that file, which always names the
+latest release's `.xpi`. Mozilla accepts each version number once across both channels, so
+never re-tag a version — bump it instead.
 
 ## AMO source review
 
