@@ -1,0 +1,124 @@
+{
+  "standardStream": [
+    {
+      "data": {
+        "generate": {
+          "phase": "IN_PROGRESS",
+          "conversationId": "c_fixture_001",
+          "requestId": "r_fixture_001",
+          "turn": {
+            "currentTurnIdentifiers": {
+              "conversationId": "c_fixture_001",
+              "requestId": "r_fixture_001",
+              "responseId": "rc_fixture_001"
+            },
+            "response": {
+              "selectedResponseId": "rc_fixture_001",
+              "modelResponses": [
+                {
+                  "responseId": "rc_fixture_001",
+                  "markdownResponse": "{\"changes\":[{\"op\":\"set_column\","
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "data": {
+        "generate": {
+          "phase": "COMPLETED",
+          "conversationId": "c_fixture_001",
+          "requestId": "r_fixture_001",
+          "turn": {
+            "currentTurnIdentifiers": {
+              "conversationId": "c_fixture_001",
+              "requestId": "r_fixture_001",
+              "responseId": "rc_fixture_001"
+            },
+            "response": {
+              "selectedResponseId": "rc_fixture_001",
+              "modelResponses": [
+                {
+                  "responseId": "rc_fixture_001",
+                  "modelAttributionName": "Gemini 4 Neon",
+                  "markdownResponse": "{\"changes\":[{\"op\":\"set_column\",\"table\":\"Orders\",\"column\":\"Total\",\"type\":\"Price\"}]}"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "thinkingAndMultiCandidate": {
+    "data": {
+      "generate": {
+        "phase": "COMPLETED",
+        "conversationId": "c_fixture_002",
+        "requestId": "r_fixture_002",
+        "turn": {
+          "response": {
+            "selectedResponseId": "rc_b",
+            "modelResponses": [
+              {
+                "responseId": "rc_a",
+                "markdownResponse": "Wrong candidate"
+              },
+              {
+                "responseId": "rc_b",
+                "modelAttributionName": "Gemini 4 Carbon",
+                "resolvedModeCategory": "MODE_CATEGORY_PRO",
+                "thinkingState": {
+                  "thoughtHeader": "Checking schema",
+                  "thoughtBody": "Validating [Orders].[Total] column type"
+                },
+                "markdownResponse": "Selected candidate answer"
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "astOnly": {
+    "data": {
+      "generate": {
+        "phase": "COMPLETED",
+        "turn": {
+          "response": {
+            "selectedParsedResponse": {
+              "constrainedChildren": [
+                { "displayText": "Line 1" },
+                { "text": { "markdown": "Line 2" } }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "error1061": {
+    "error": {
+      "code": 1061,
+      "message": "Session expired or unauthenticated"
+    },
+    "data": {
+      "generate": {
+        "phase": "FAILED"
+      }
+    }
+  },
+  "errorRateLimit": {
+    "error": {
+      "code": 429,
+      "message": "RESOURCE_EXHAUSTED: Quota exceeded"
+    },
+    "data": {
+      "generate": {
+        "phase": "FAILED"
+      }
+    }
+  }
+}

@@ -10,6 +10,7 @@ import { getTables, applyTypes, type Table } from "../lib/appsheet";
 import { type FillResult, type Issue } from "../lib/changeset";
 import { describeChange } from "../lib/describe-change";
 import type { JargonKey } from "../lib/jargon";
+import { extractChangesetJson } from "../lib/claude-msg";
 import { checkBox, buildRefusal, type LastBuild } from "../lib/build-box";
 import { parseRawChanges, removeChangeAt, changesetFromIndices } from "../lib/edit-box";
 import { getRecentPrompts, addRecentPrompt } from "../lib/storage";
@@ -222,10 +223,8 @@ export function BuildApp({ t, lang, hasKey, tables, instructions, skills, box, l
       box!.setTables(use);
       if (!use.length) { setErr(new Error("Open the AppSheet editor tab first — it isn't ready.")); return; }
       const { system, prompt } = changesetPrompt(ask, lang, instructions, skills);
-      let raw = (await runGen(system, prompt, { needsSchema: true, tables: use })).trim()
-        .replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
-      const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
-      if (a >= 0 && b > a) raw = raw.slice(a, b + 1);
+      const rawReply = await runGen(system, prompt, { needsSchema: true, tables: use });
+      const raw = extractChangesetJson(rawReply) ?? rawReply.trim();
       let pretty = raw;
       try { pretty = JSON.stringify(JSON.parse(raw), null, 2); } catch { /* leave raw for the user to fix */ }
       edit(pretty);

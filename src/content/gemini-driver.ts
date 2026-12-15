@@ -4,6 +4,11 @@
 // (2026-08-26): composer .ql-editor, Send/Stop by aria-label, reply .markdown-main-panel.
 import browser from "webextension-polyfill";
 import { extractChangesetJson } from "../lib/claude-msg";
+import {
+  GEMINI_PROTOCOL_OVERRIDE_KEY,
+  isValidQuerySignature,
+  normalizeRpcPrefix,
+} from "../lib/gemini-web-protocol";
 
 declare global {
   var chrome: { runtime?: { id?: string } } | undefined;
@@ -103,6 +108,25 @@ async function drive(
 }
 
 if (globalThis.chrome?.runtime?.id) {
+  window.addEventListener("message", (event: MessageEvent) => {
+    if (event.source !== window || event.origin !== "https://gemini.google.com") return;
+    const msg = event.data as { __hoc?: unknown; querySignature?: unknown; rpcPrefix?: unknown } | null;
+    if (!msg || msg.__hoc !== "gemini-protocol-hint") return;
+    if (!isValidQuerySignature(msg.querySignature)) return;
+    const rpcPrefix = typeof msg.rpcPrefix === "string" && msg.rpcPrefix.includes("/_/BardChatUi")
+      ? normalizeRpcPrefix(msg.rpcPrefix)
+      : undefined;
+    browser.storage.local
+      ?.set({
+        [GEMINI_PROTOCOL_OVERRIDE_KEY]: {
+          querySignature: msg.querySignature,
+          ...(rpcPrefix ? { rpcPrefix } : {}),
+          updatedAt: Date.now(),
+        },
+      })
+      .catch(() => {});
+  });
+
   browser.runtime.onMessage.addListener((message: unknown) => {
     const msg = message as { __hoc?: string; text?: string; expectJson?: boolean; streamId?: string } | undefined;
     if (msg?.__hoc === "gemini-status") return Promise.resolve({ signedIn: !needsLogin() && !!composer() });

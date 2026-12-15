@@ -3,11 +3,12 @@ import { describe, it, expect } from "vitest";
 import { buildManifest } from "../src/manifest";
 
 describe("buildManifest", () => {
-  it("firefox target uses background.scripts and gecko id", () => {
+  it("firefox target uses background.scripts, cookies permission, and gecko id", () => {
     const m = buildManifest("firefox") as any;
+    expect(m.permissions).toContain("cookies");
     expect(m.background.scripts).toEqual(["src/background/index.ts"]);
     expect(m.background.service_worker).toBeUndefined();
-    expect(m.browser_specific_settings.gecko.id).toMatch(/@/);
+    expect(m.browser_specific_settings.gecko.id).toBe("appsheet-copilot@t4nk3rchu.github.io");
     expect(m.browser_specific_settings.gecko.strict_min_version).toBe("142.0");
     // AMO rejects Firefox/Mozilla trademarks in the name.
     expect(m.name).not.toContain("Firefox");
@@ -24,8 +25,9 @@ describe("buildManifest", () => {
       "https://github.com/t4nk3rchu/appsheet-assistant/releases/latest/download/updates.json",
     );
   });
-  it("chrome target uses service_worker, no gecko settings", () => {
+  it("chrome target uses service_worker, no gecko settings or cookies permission", () => {
     const m = buildManifest("chrome") as any;
+    expect(m.permissions).not.toContain("cookies");
     expect(m.background.service_worker).toBe("src/background/index.ts");
     expect(m.background.scripts).toBeUndefined();
     expect(m.browser_specific_settings).toBeUndefined();
@@ -39,6 +41,7 @@ describe("buildManifest", () => {
   it("both declare the MAIN-world content script and host permissions for v1 providers", () => {
     for (const t of ["firefox", "chrome"] as const) {
       const m = buildManifest(t) as any;
+      expect(m.permissions).toContain("declarativeNetRequestWithHostAccess");
       const worlds = m.content_scripts.map((c: any) => c.world);
       expect(worlds).toContain("MAIN");
       expect(m.host_permissions).toEqual(

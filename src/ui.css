@@ -161,11 +161,20 @@ textarea, input { caret-color: var(--accent); }
 .schema-btn:hover:not(:disabled) { background: var(--bg-sunk); color: var(--text); }
 .schema-btn:disabled { opacity: .6; cursor: default; }
 .app-strip {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 4px 12px; font-size: 11px; color: var(--text-dim);
   background: var(--bg-elev); border-bottom: 1px solid var(--border);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.app-strip.err { white-space: normal; color: var(--danger); } /* show the whole Link error, not an ellipsis */
+.app-strip-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.app-strip-reset {
+  flex: none; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-dim); cursor: pointer;
+  font: 600 10px/1 var(--font-ui); padding: 3px 6px;
+}
+.app-strip-reset:hover { background: var(--bg-sunk); color: var(--text); }
+.app-strip.err { display: block; white-space: normal; color: var(--danger); } /* show the whole Link error, not an ellipsis */
 
 /* ---- shared status element: Link / Gemini sign-in / agent connection ---- */
 .statusline {

@@ -1,5 +1,6 @@
 import browser from "webextension-polyfill";
 import type { Backup } from "./backup";
+import type { ChatTurn } from "./prompts";
 import type { Skill } from "./skills";
 
 export interface Settings {
@@ -11,26 +12,42 @@ export interface Settings {
   // Persistent app conventions / guidance the AI reads before every Build App
   // generation (naming rules, preferred patterns, house style, …).
   buildInstructions: string;
-  // Gemini auth mode: "session" drives the logged-in gemini.google.com tab inside
-  // a Gem (geminiGemUrl); "api" uses the Generative Language API with apiKeys.gemini.
+  // Gemini auth mode: "session" uses the browser's logged-in gemini.google.com
+  // session (BG3 HTTP streaming with tab fallback); "api" uses apiKeys.gemini.
   geminiAuthMode: "session" | "api";
-  // The Gem to drive in session mode (share link or /gem/<id> URL). The Gem holds
-  // the AppSheet instructions, so nothing is injected — each app gets its own
-  // conversation under this Gem.
-  geminiGemUrl: string;
+  // Preferred Gemini Web model id (or "auto-best") synced from otAQ7b.
+  geminiWebModel: string;
+  // Thinking effort for Gemini Web ("auto" | "low" | "medium" | "high" | "max").
+  geminiWebEffort: "auto" | "low" | "medium" | "high" | "max";
+  // Transport for Gemini Web session mode ("auto" = HTTP + tab fallback).
+  geminiSessionTransport: "auto" | "http" | "tab";
 }
 
-const DEFAULTS: Settings = { provider: "gemini", apiKeys: {}, baseUrls: {}, darkMode: false, lang: "vi", buildInstructions: "", geminiAuthMode: "api", geminiGemUrl: "" };
+const DEFAULTS: Settings = {
+  provider: "gemini",
+  apiKeys: {},
+  baseUrls: {},
+  darkMode: false,
+  lang: "vi",
+  buildInstructions: "",
+  geminiAuthMode: "api",
+  geminiWebModel: "auto-best",
+  geminiWebEffort: "auto",
+  geminiSessionTransport: "auto",
+};
 const S_KEY = "settings";
 const B_KEY = "backups";
 const SK_KEY = "skills";
 const RP_KEY = "recentPrompts";
+const CHAT_KEY = "chatHistory";
 const RECENT_PROMPTS_MAX = 5;
+const CHAT_MSGS_MAX = 50;
+const CHAT_APPS_MAX = 20;
 
 export async function getSettings(): Promise<Settings> {
   const got = (await browser.storage.local.get(S_KEY)) as any;
-  // Removed in 1.4.0 (claude.ai session mode) — ignore leftovers from older versions.
-  const { claudeAuthMode, claudeSkillSource, claudeSkillName, ...stored } = got[S_KEY] ?? {};
+  // Removed in 1.4.0 (claude.ai session mode) and 1.5 (geminiGemUrl) — ignore leftovers.
+  const { claudeAuthMode, claudeSkillSource, claudeSkillName, geminiGemUrl, ...stored } = got[S_KEY] ?? {};
   return { ...DEFAULTS, ...stored };
 }
 export async function saveSettings(patch: Partial<Settings>): Promise<void> {
@@ -67,4 +84,28 @@ export async function addRecentPrompt(text: string): Promise<string[]> {
   const next = trimmed ? [trimmed, ...cur.filter((p) => p !== trimmed)].slice(0, RECENT_PROMPTS_MAX) : cur;
   await browser.storage.local.set({ [RP_KEY]: next });
   return next;
+}
+
+/** Per-app Ask AI chat history stored in local storage (capped per app and total apps). */
+export async function getChatHistory(appKey: string): Promise<ChatTurn[]> {
+  const got = (await browser.storage.local.get(CHAT_KEY)) as any;
+  const map = got[CHAT_KEY];
+  return map && Array.isArray(map[appKey]) ? map[appKey] : [];
+}
+
+export async function saveChatHistory(appKey: string, msgs: ChatTurn[]): Promise<void> {
+  const got = (await browser.storage.local.get(CHAT_KEY)) as any;
+  const prev = (got[CHAT_KEY] && typeof got[CHAT_KEY] === "object" ? got[CHAT_KEY] : {}) as Record<string, ChatTurn[]>;
+  const { [appKey]: _old, ...rest } = prev;
+  const trimmed = msgs.slice(-CHAT_MSGS_MAX);
+  const entries = [...Object.entries(rest), [appKey, trimmed]].slice(-CHAT_APPS_MAX);
+  await browser.storage.local.set({ [CHAT_KEY]: Object.fromEntries(entries) });
+}
+
+export async function clearChatHistory(appKey: string): Promise<void> {
+  const got = (await browser.storage.local.get(CHAT_KEY)) as any;
+  const prev = got[CHAT_KEY];
+  if (!prev || typeof prev !== "object" || !(appKey in prev)) return;
+  const { [appKey]: _removed, ...rest } = prev as Record<string, ChatTurn[]>;
+  await browser.storage.local.set({ [CHAT_KEY]: rest });
 }

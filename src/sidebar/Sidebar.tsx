@@ -3,10 +3,15 @@
 // settings/theme/language state and shares it down to the tabs.
 import { useCallback, useEffect, useRef, useState } from "react";
 import browser from "webextension-polyfill";
-import { getSettings, saveSettings, getSkills, saveSkills, type Settings } from "../lib/storage";
+import {
+  getSettings, saveSettings, getSkills, saveSkills,
+  getChatHistory, saveChatHistory, clearChatHistory,
+  type Settings,
+} from "../lib/storage";
 import { parseSkill, parseSkillZip, type Skill } from "../lib/skills";
 import { getTables, getSchema, applyChangeset, editorReady, getAppObjects, type Table } from "../lib/appsheet";
 import { primeApp, isSessionMode } from "../lib/claude-gen";
+import { DEFAULT_FALLBACK_MODELS, type GeminiModelInfo } from "../lib/gemini-web-sync";
 import { PROVIDERS } from "../lib/providers";
 import { checkBox, buildRefusal, type LastBuild } from "../lib/build-box";
 import { connectAgentLink, handleCall, type LinkStatus, type AgentDeps } from "../lib/agent-link";
@@ -35,15 +40,17 @@ function useSettings(): [Settings | null, (p: Partial<Settings>) => void] {
   return [s, patch];
 }
 
-// Gemini auth: session (gemini.google.com Gem + live status) or Generative
-// Language API key.
+// Gemini auth: session (gemini.google.com live cookies + HTTP streaming) or
+// Generative Language API key.
 function GeminiAuthFields({ s, patch, t }: { s: Settings; patch: (p: Partial<Settings>) => void; t: Dict }) {
   const [status, setStatus] = useState<"unknown" | "in" | "out" | "checking">("unknown");
+  const [models, setModels] = useState<GeminiModelInfo[]>(DEFAULT_FALLBACK_MODELS);
   const check = useCallback(async () => {
     setStatus("checking");
     try {
       const res: any = await browser.runtime.sendMessage({ __hoc: "session-status", provider: "gemini" });
       setStatus(res?.signedIn ? "in" : "out");
+      if (Array.isArray(res?.models) && res.models.length) setModels(res.models);
     } catch {
       setStatus("unknown");
     }
@@ -56,6 +63,9 @@ function GeminiAuthFields({ s, patch, t }: { s: Settings; patch: (p: Partial<Set
   const statusText = status === "in" ? t.set_status_in : status === "out" ? t.set_status_out
     : status === "checking" ? t.set_status_checking : t.set_status_unknown;
   const statusKind = status === "in" ? "ok" : status === "out" ? "err" : status === "checking" ? "pending" : "idle";
+  const modelChoices = models.some((m) => m.id === "auto-best")
+    ? models
+    : [DEFAULT_FALLBACK_MODELS[0], ...models];
   return (
     <>
       <div className="field">
@@ -68,10 +78,30 @@ function GeminiAuthFields({ s, patch, t }: { s: Settings; patch: (p: Partial<Set
       {s.geminiAuthMode === "session" ? (
         <>
           <div className="field">
-            <label htmlFor="set-gemUrl">{t.set_gemUrl}</label>
-            <input id="set-gemUrl" type="text" value={s.geminiGemUrl} placeholder="https://gemini.google.com/gem/…"
-              onChange={(e) => patch({ geminiGemUrl: e.target.value })} />
-            <span className="hint">{t.set_gemUrl_hint}</span>
+            <label htmlFor="set-geminiModel">{t.set_geminiModel}</label>
+            <select id="set-geminiModel" value={s.geminiWebModel} onChange={(e) => patch({ geminiWebModel: e.target.value })}>
+              {modelChoices.map((m) => (
+                <option key={m.id} value={m.id}>{m.displayName || m.id}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="set-geminiEffort">{t.set_geminiEffort}</label>
+            <select id="set-geminiEffort" value={s.geminiWebEffort} onChange={(e) => patch({ geminiWebEffort: e.target.value as any })}>
+              <option value="auto">Auto</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="max">Max</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="set-geminiTransport">{t.set_geminiTransport}</label>
+            <select id="set-geminiTransport" value={s.geminiSessionTransport} onChange={(e) => patch({ geminiSessionTransport: e.target.value as any })}>
+              <option value="auto">{t.set_geminiTransport_auto}</option>
+              <option value="http">{t.set_geminiTransport_http}</option>
+              <option value="tab">{t.set_geminiTransport_tab}</option>
+            </select>
           </div>
           <div className="field">
             <div className="row" style={{ gap: 6, alignItems: "center" }}>
@@ -186,8 +216,30 @@ export function Sidebar() {
   const [schemaState, setSchemaState] = useState<"idle" | "checking" | "ok" | "err">("idle");
   const [schemaErr, setSchemaErr] = useState("");
   const lastAppIdRef = useRef<string | null>(null);
-  // Lifted Ask AI chat history (survives tab switches).
+  const sessionCheckedForRef = useRef<string | null>(null);
+  // Lifted Ask AI chat history (persisted per app in browser.storage.local).
   const [chatMsgs, setChatMsgs] = useState<import("../lib/prompts").ChatTurn[]>([]);
+  const chatAppKey = appId || "__default__";
+  useEffect(() => {
+    let activeLoad = true;
+    getChatHistory(chatAppKey)
+      .then((hist) => { if (activeLoad) setChatMsgs(hist); })
+      .catch(() => {});
+    return () => { activeLoad = false; };
+  }, [chatAppKey]);
+  const updateChatMsgs = useCallback((next: import("../lib/prompts").ChatTurn[]) => {
+    setChatMsgs(next);
+    saveChatHistory(chatAppKey, next).catch(() => {});
+  }, [chatAppKey]);
+
+  const resetSession = useCallback(async () => {
+    if (!s) return;
+    await browser.runtime.sendMessage({ __hoc: "session-reset-app", provider: s.provider, appId }).catch(() => {});
+    await clearChatHistory(chatAppKey).catch(() => {});
+    setChatMsgs([]);
+    sessionCheckedForRef.current = null;
+    setSchemaState("idle");
+  }, [s, appId, chatAppKey]);
 
   // Build box state lives here so the Build now button and the coding agent share it.
   const [buildText, setBuildText] = useState("");
@@ -257,12 +309,16 @@ export function Sidebar() {
   // Read tables and detect app changes on focus/visibility.
   const refreshTables = useCallback(() => {
     getTables().then(setTables).catch(() => {});
+    if (!s || !isSessionMode(s)) sessionCheckedForRef.current = null;
     getSchema().then(({ appId: newId, appName: newName }) => {
-      if (!newId || newId === lastAppIdRef.current) return;
-      lastAppIdRef.current = newId;
-      setAppId(newId);
-      setAppName(newName);
-      if (s && isSessionMode(s)) {
+      if (!newId) return;
+      if (newId !== lastAppIdRef.current) {
+        lastAppIdRef.current = newId;
+        setAppId(newId);
+        setAppName(newName);
+      }
+      if (s && isSessionMode(s) && sessionCheckedForRef.current !== newId) {
+        sessionCheckedForRef.current = newId;
         browser.runtime.sendMessage({ __hoc: "session-switch-app", provider: s.provider, appId: newId })
           .then((res: any) => setSchemaState(res?.hasSession ? "ok" : "idle"))
           .catch(() => setSchemaState("idle"));
@@ -312,6 +368,7 @@ export function Sidebar() {
         if (!switchRes?.hasSession) {
           await primeApp(s.provider, schema.appId!, schema.appName ?? schema.appId!, live);
         }
+        sessionCheckedForRef.current = schema.appId!;
       }
       setSchemaState("ok");
     } catch (e: any) {
@@ -363,7 +420,12 @@ export function Sidebar() {
         <div className="app-strip err">{schemaErr}</div>
       ) : isSession && appName && (
         <div className="app-strip" title={appId ?? ""}>
-          {appName}
+          <span className="app-strip-name">{appName}</span>
+          {schemaState === "ok" && (
+            <button type="button" className="app-strip-reset" title={t.hdr_newChat_title} onClick={resetSession}>
+              {t.hdr_newChat}
+            </button>
+          )}
         </div>
       )}
 
@@ -383,7 +445,7 @@ export function Sidebar() {
       {settingsOpen ? (
         <main className="body"><SettingsPanel s={s} patch={patch} t={t} skills={skills} onAddSkills={addSkills} onRemoveSkill={removeSkill} /></main>
       ) : showChat ? (
-        <AskAI t={t} lang={s.lang} hasKey={hasKey} tables={tables} chatMsgs={chatMsgs} setChatMsgs={setChatMsgs} />
+        <AskAI t={t} lang={s.lang} hasKey={hasKey} tables={tables} chatMsgs={chatMsgs} setChatMsgs={updateChatMsgs} />
       ) : (
         <main className={`body ${activeId === "build" ? "body-build" : ""}`}><Active t={t} lang={s.lang} hasKey={hasKey} tables={tables} instructions={s.buildInstructions} skills={skills}
           box={{ text: buildText, setText: setBuildText, tables: buildTables, setTables: setBuildTables }}

@@ -320,3 +320,22 @@ i < 6 && f; i++)`), but the fiber-walk only runs as a *fallback* when a
 `__reactProps$`-keyed prop with a function `onChange` isn't found directly
 on the element (line 48's `if (!props || typeof props.onChange !== "function")`)
 — it is not the primary path.
+
+---
+
+## Gemini Web BG3 Protocol Maintenance Runbook
+
+When Google rotates the Gemini Web BG3 GraphQL signature or changes response
+frame fields (triggering automatic `gemini-driver.ts` tab fallback):
+
+1. **Check `persistedQueryId` (`querySignature`):**
+   - Open `https://gemini.google.com/app` with DevTools → Network (`Fetch/XHR`), send one message, and inspect the `POST .../executeSubscription` JSON body.
+   - Note that `src/content/gemini-sniffer.ts` automatically caches rotated `querySignature` values into `browser.storage.local` (`geminiWebProtocolOverrides`), so normal visits self-heal; update `DEFAULT_GQL_SUB_SIGNATURE` in `src/lib/gemini-web-protocol.ts` so fresh installs use the new default.
+2. **Check `otAQ7b` model list indices (`src/lib/gemini-web-sync.ts`):**
+   - Inspect `POST .../batchexecute?rpcids=otAQ7b` response (`wrb.fr` payload JSON).
+   - Verify `parseOtAQ7bModels()` indices: `data[15]` holds model entries, `item[0]` = `id`, `item[1]` = `displayName`, `item[2]` = `description`, `item[17]` = numeric `modeCategory`.
+3. **Check `executeSubscription` frame paths (`src/lib/gemini-web-stream.ts`):**
+   - Inspect `extractFrameSnapshot()` against a captured response chunk: `data.generate.turn.currentTurnIdentifiers`, `response.selectedResponseId`, `modelResponses[].markdownResponse` / `textResponse`, and `selectedParsedResponse.constrainedChildren`.
+   - Add anonymized reproductions to `tests/fixtures/gemini-bg3-frames.json` (never include cookies, `SNlM0e`, `X-Framework-XSRF-Token`, or email addresses).
+4. **Verify:**
+   - Run `npx tsc --noEmit`, `npm test` (`tests/gemini-web-protocol.test.ts`, `tests/gemini-web-sync.test.ts`, `tests/gemini-web-stream.test.ts`), and `npm run build:firefox`.

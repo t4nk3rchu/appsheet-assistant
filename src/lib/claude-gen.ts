@@ -66,4 +66,4 @@ export async function primeApp(provider: string, appId: string, appName: string,
 }
 
 const signInMsg = (_provider: string) =>
-  "Not signed in to Google in this browser — sign in at gemini.google.com (Gems need an account), then press Link again.";
+  "Not signed in to Google in this browser — sign in at gemini.google.com, then press Link again.";
